@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { webCommandSchemas, webSettingsStateSchema, webTotpSetupSchema } from './web.ts';
 import { webCertificateStateSchema } from './web-certificate.ts';
+import { pluginCommandSchemas, pluginMessageSchemas } from './plugins.ts';
 import { phraseSchema, wordsSchema } from './phrase.ts';
 export * from './phrase.ts';
 export * from './web.ts';
 export * from './web-certificate.ts';
+export * from './plugins.ts';
+export * from './tasks.ts';
 
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 // The release each protocol version began with, from 0.2.4 on: a client newer than its service signs in with
 // the service's number to have it upgrade (see the README). A new number adds its line here.
 export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
@@ -30,7 +33,8 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.16': 27,
   '0.3.17': 28,
   '0.3.18': 29,
-  '0.3.21': 30,
+  '0.3.22': 30,
+  '0.3.23': 31,
 };
 export const MAX_FRAME_BYTES = 256 * 1024;
 // The longest global instructions edited here, in characters; it keeps a frame of them within MAX_FRAME_BYTES.
@@ -141,6 +145,11 @@ export const nativeSettingsSchema = z.object({
   // Not a key of its own in the file: ENABLE_TOOL_SEARCH under `env`. Tools are then described to the model
   // only when it looks for them, instead of all of them with every request.
   toolSearch: toggle,
+  // Not a key of its own either: CLAUDE_CODE_ENABLE_TODO_TOOLS under `env`. Claude Code gives its task list tools
+  // (TaskCreate, TaskUpdate…) only to older models unless this is on; the service turns it on for the runs it starts,
+  // since the clients show the list, and off here takes them away again. A service before 0.3.22 does not send it:
+  // unset, so that a client of the same protocol still reads its settings.
+  todoTools: toggle.default(null),
   // Under `permissions` in the file: the first from CLI 2.1.319, the second from 2.1.314.
   denyInsteadOfPrompting: toggle,
   blockWritesOutsideWorkingDirectories: toggle,
@@ -424,7 +433,12 @@ export const eventPayloadSchema = z.discriminatedUnion('type', [
     // every mode, bypassing permissions too, and which no rule allows.
     reason: z.string().max(4000).optional(),
     safetyCheck: z.boolean().optional(),
+    // In the auto and bypassPermissions modes a removal's approval is denied when nobody has answered it by then, as
+    // Claude Code does in its terminal; `approval.held` takes the time limit off.
+    deadline: timestamp.optional(),
   }),
+  // Someone is there: the approval's countdown stopped, and it waits for an answer.
+  z.object({ type: z.literal('approval.held'), approvalId: id }),
   z.object({
     type: z.literal('approval.resolved'),
     approvalId: id,
@@ -432,6 +446,8 @@ export const eventPayloadSchema = z.discriminatedUnion('type', [
     // For a plan approved: the mode it is carried out in, and whether the user changed it first.
     mode: planModeSchema.optional(),
     edited: z.boolean().optional(),
+    // Denied because nobody answered it in time (see `approval.requested`).
+    expired: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('tool.result'),
@@ -521,6 +537,8 @@ export const sessionSchema = z.object({
   modeBeforePlan: planModeSchema.optional(),
   model: z.string().trim().min(1).max(200).nullable().default(null),
   effort: effortSchema.nullable().default(null),
+  // The user asked not to be told of the session: no window notifies of it, and no plugin hears of its runs.
+  muted: z.boolean().optional(),
   // The directory on the service that Claude Code works in, under its native/ folder: the one of the session's
   // project, which all sessions of the project share. A fork keeps it from the session it was forked from.
   // Sessions from before projects had one leave it out and work in a directory named after themselves.
@@ -626,6 +644,7 @@ export type ServiceUpdate = z.infer<typeof serviceUpdateSchema>;
 const request = { requestId: id };
 export const commandSchema = z.discriminatedUnion('type', [
   ...webCommandSchemas,
+  ...pluginCommandSchemas,
   z
     .object({
       type: z.literal('server.session.create'),
@@ -758,6 +777,10 @@ export const commandSchema = z.discriminatedUnion('type', [
       effort: effortSchema.nullable().optional(),
     })
     .strict(),
+  // Mutes a session's notifications, or lets them be heard again, during a run as well.
+  z
+    .object({ type: z.literal('session.mute'), ...request, sessionId: id, muted: z.boolean() })
+    .strict(),
   // Points a session at a directory on the computer that asks, which the session is on from then and which becomes
   // a project, or at a project of another connected computer (`deviceId`).
   z
@@ -837,6 +860,9 @@ export const commandSchema = z.discriminatedUnion('type', [
   // Whether this client keeps the plan quota current on its screen. While any connected client does, the service
   // reads it once a minute during runs; otherwise only what the replies carry is taken.
   z.object({ type: z.literal('quota.watch'), ...request, active: z.boolean() }).strict(),
+  // The session this client shows in a window in front of the user, or none. The user is told of that session where
+  // they look already, so the service's plugins do not push it elsewhere; each connection says it anew.
+  z.object({ type: z.literal('presence'), ...request, sessionId: id.nullable() }).strict(),
   z
     .object({
       type: z.literal('terminal.open'),
@@ -924,6 +950,16 @@ export const commandSchema = z.discriminatedUnion('type', [
         .optional(),
     })
     .strict(),
+  // Stops an approval's countdown, as a key pressed does in Claude Code's terminal.
+  z
+    .object({
+      type: z.literal('approval.hold'),
+      ...request,
+      sessionId: id,
+      runId: id,
+      approvalId: id,
+    })
+    .strict(),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 export const terminalControlSchema = z.discriminatedUnion('type', [
@@ -982,6 +1018,7 @@ export const historyControlSchema = z
   })
   .strict();
 export const serverMessageSchema = z.discriminatedUnion('type', [
+  ...pluginMessageSchemas,
   z.object({
     type: z.literal('session.history.part'),
     requestId: id,
@@ -1032,6 +1069,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
         dataDir: z.string(),
         home: z.string(),
         protected: z.boolean(),
+        // The CLI's configuration directory, which keeps each working directory's memory and session records.
+        claude: z.string().optional(),
       })
       .optional(),
     // The plan quota the service holds; every change to it follows as `quota`.
@@ -1043,7 +1082,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     ok: z.boolean(),
     sessionId: id.optional(),
     code: z.string().optional(),
-    // A failure in the source language, for logs and clients from before phrases; `phrase` says it for the user.
+    // A failure in English, for logs and clients from before phrases; `phrase` says it for the user.
     message: z.string().optional(),
     phrase: phraseSchema.optional(),
   }),
@@ -1124,7 +1163,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('connection.error'),
     code: z.string(),
-    // In the source language: clients of every version read it. Those with phrases say `phrase` instead.
+    // In English: clients of every version read it. Those with phrases say `phrase` instead.
     message: z.string(),
     phrase: phraseSchema.optional(),
     service: versionSchema.optional(),

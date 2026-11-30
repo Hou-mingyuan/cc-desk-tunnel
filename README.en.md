@@ -92,7 +92,7 @@ If you have one computer and Claude Code runs well on it locally, the local vers
 | ⌨️ **Terminal client** | `ccdt` opens the official Claude Code in your own terminal, sharing sessions, context and usage statistics with the desktop client; it uses less of the 5-hour quota (see [Your account](docs/account.en.md)) |
 | 🤖 **Working with other agents** | Other agents and scripts hand out and follow tasks and answer approvals through `ccdt -p`, editors connect through `ccdt acp`; Claude can also run command-line agents on your computers |
 | 📂 **File panel** | Browse the files of this computer, the server and other online computers: preview, upload and download, copy and paste between them |
-| 📱 **Browser and phone** | Optional: work on sessions of online computers, or start plain sessions that run on the server; install it as an app on a phone; adds no port or container |
+| 📱 **Browser and phone** | Optional: work on sessions of online computers, start sessions in their existing projects, or start plain sessions that run on the server; install it as an app on a phone; adds no port or container |
 | 📊 **Account and usage** | Sign the server's Claude account in or out from the client; see quota, reset times and usage statistics; compact automatically before the prompt cache expires |
 | ⏰ **Scheduled tasks** | The client sends a prepared prompt to a session, or a new one, at a set time; Claude can set these up for you |
 | ⬆️ **Upgrades and backups** | Upgrade the server and the Windows client with one click in the client, without logging in to the server machine; back up and restore the server with one command |
@@ -126,7 +126,7 @@ This repository publishes all of its own client, server, build and deployment so
 On the server:
 
 ```sh
-sudo env CC_DESK_TUNNEL_LANG=en bash -c "$(curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install.sh)"
+sudo env CC_DESK_TUNNEL_LANG=en bash -c "$(curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
 `CC_DESK_TUNNEL_LANG=en` has the script, and the `cc-desk-tunnel` command it leaves, speak English (Chinese without it); later commands keep it. Press Enter through the questions. At the end it prints what the client needs — **service address, certificate fingerprint, service token** — and the port to open in the firewall (TCP 8787 by default, the only one). From then on, the client's Settings → About and updates upgrades the service too, so you rarely need the server again.
@@ -164,18 +164,18 @@ Install either client or both. Each must be the **same version** as the service.
 The Windows installer bundles PowerShell 7, OpenSSH and `ccdt`; nothing else is needed. Start it, enter the three values from step 1 and connect.
 
 > [!NOTE]
-> The Windows installers are not code-signed. When Windows shows "Windows protected your PC" on first run, choose "More info → Run anyway"; if security software blocks a bundled component, verify before allowing it, see [Antivirus and SmartScreen](docs/troubleshooting.en.md#antivirus-and-smartscreen). The macOS app has an ad hoc signature and has not been notarized by Apple. On macOS and Linux, upgrade by downloading and installing the new package.
+> The Windows installers are not code-signed. When Windows shows "Windows protected your PC" on first run, choose "More info → Run anyway"; if security software blocks a bundled component, verify before allowing it, see [Antivirus and SmartScreen](docs/troubleshooting.en.md#antivirus-and-smartscreen). The macOS app has an ad hoc signature and has not been notarized by Apple. On macOS, update from the app to download, install and restart. On Linux, download and install the new package.
 
 To install `ccdt` on its own (for the current user, no administrator rights needed; then run `ccdt login`):
 
 ```powershell
 # Windows (PowerShell)
-irm https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.ps1 | iex
+irm https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
 ```
 
 ```sh
 # macOS, Linux (experimental)
-curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.sh | sh
+curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
 ```
 
 The script installs the newest release and checks it against `SHA256SUMS`; if the service is not on the newest release, install the same version as the service, see [Terminal client](docs/cli.md#安装) (in Chinese).
@@ -190,7 +190,7 @@ Open Settings → Account and quota in the client, sign in to your Claude accoun
 ### 4. Add more computers
 
 - **Other computers**: install the desktop client or `ccdt` and sign in to the same service. Their projects and sessions appear under "Other devices" in every client, and sessions can reach them by name. On a machine without a desktop, `ccdt online` keeps it online; to start it at boot, see [Staying online](docs/cli.md#保持在线) (in Chinese).
-- **Browser and phone**: turn it on in the desktop client under Settings → Browser access, then sign in at the address shown with the service token; two-step verification is recommended. The browser is not a place where commands run: it works on sessions of online computers, or starts plain sessions that run on the service. See [Browser access](docs/server-web.md) (in Chinese); leave it off when unused.
+- **Browser and phone**: turn it on in the desktop client under Settings → Browser access, then sign in at the address shown with the service token; two-step verification is recommended. The browser is not a place where commands run: it works on sessions of online computers, starts sessions in their existing projects, or starts plain sessions that run on the service. See [Browser access](docs/server-web.md) (in Chinese); leave it off when unused.
 
 <a id="security"></a>
 
@@ -200,7 +200,7 @@ Open Settings → Account and quota in the client, sign in to your Claude accoun
 > **The server must be a machine you control and trust.** While connected, the server can run any command as your user on every connected computer. A compromised server means compromised computers, and the more you connect, the more is at stake.
 
 1. 🔑 **The service token is full control.** Whoever has it can use your Claude account and run any command on every connected computer. Use the random token the script generates, do not replace it with a short password, and do not paste it into screenshots, chats or issues. If it leaks, run `sudo cc-desk-tunnel token` on the server to replace it.
-2. 🧱 **It is not a sandbox.** Claude can reach everything your user can reach on that computer, not just the project folder, and can reach your other online computers. The project only guides it by prompt to stay inside the project and to do only what you ask on other computers; approvals are Claude Code's own.
+2. 🧱 **It is not a sandbox.** Claude can reach everything your user can reach on that computer, not just the project folder, and can reach your other online computers. Approvals are Claude Code's own: the service tells auto approval where the project is, so work inside it goes by the rules of a local project, and changes outside it go ahead only when you asked for them; other computers are judged as any host reached over SSH. That is a judgment of each command, which can be wrong, not isolation. A command that would delete a whole drive or a home folder (or, with `rm`, the project) asks you first in every approval mode, on your computers as on Claude Code's own. Where the server's kernel has Landlock, Claude and the plugins cannot read the service token or change the service's program, so they cannot pass for your clients.
 3. 📤 **Data leaves your computer.** File excerpts and command output that Claude reads pass through your server to the model service. The server stores session history and the Claude login; backups contain these secrets too.
 4. 🔏 **Get the fingerprint from a trusted place.** With a self-signed certificate, the fingerprint should come from the installation summary you saw yourself on the server, not from a forwarded message.
 

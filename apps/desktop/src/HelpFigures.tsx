@@ -1,24 +1,33 @@
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   Bot,
+  Brain,
+  FileText,
+  FolderCode,
   Check,
   ChevronDown,
   ChevronRight,
   Code2,
   Copy,
+  Eye,
   FolderOpen,
   Laptop,
   Monitor,
   Plus,
   Server,
+  ShieldAlert,
   Smartphone,
   SquareTerminal,
+  Timer,
   X,
 } from 'lucide-react';
 import { useT } from './i18n.ts';
 import type { Figure as Name } from './help-content.ts';
 import { modes } from './PermissionMenu.tsx';
 import { modeDetail, modeName } from './modes.ts';
+import TaskChecklist from './TaskChecklist.tsx';
 
 // Pictures for the help, drawn with the window's own colours and shapes so that they look like what the user will
 // meet: the computers around the service, an approval card, the mode menu, a terminal. Names are the user's own
@@ -55,6 +64,17 @@ export default function Figure({
           command={`ssh device-${slug(other)}-pwsh  # Remove-Item .\\build -Recurse`}
           device={other}
           note={t('help:figures.runsOn', { device: other })}
+        />
+      );
+    // A safety check's card in Auto approval: the removal, why it is asked about, and the time left to answer.
+    case 'safety-approval':
+      return (
+        <Approval
+          tool="Bash"
+          command={`ssh device-${slug(other)}-bash  # rm -rf ~`}
+          device={other}
+          note=""
+          safety={`Dangerous rm operation on critical path: ~ (on device-${slug(other)}-bash)`}
         />
       );
     case 'modes':
@@ -224,7 +244,140 @@ export default function Figure({
           <p className="fig-side-tip">{t('help:figures.devices.tip')}</p>
         </div>
       );
+    case 'sync':
+      return (
+        <div className="fig fig-sync" aria-hidden="true">
+          <div className="fig-sync-side">
+            <p>
+              <Laptop /> {t('help:figures.sync.computer')}
+            </p>
+            <SyncedFiles />
+          </div>
+          <div className="fig-sync-arrow">
+            <ArrowRight />
+            <span>{t('help:figures.sync.copy')}</span>
+          </div>
+          <div className="fig-sync-side server">
+            <p>
+              <Server /> {t('help:figures.sync.server')}
+            </p>
+            <SyncedFiles />
+            <small>{t('help:figures.sync.reads')}</small>
+          </div>
+        </div>
+      );
+    case 'export':
+      return (
+        <div className="fig fig-export" aria-hidden="true">
+          <p className="fig-dialog-title">{t('session:exportDialog.title')}</p>
+          <p className="fig-label">{t('session:exportDialog.content')}</p>
+          {(['answers', 'said', 'all'] as const).map((key, index) => (
+            <div className={`fig-mode${index === 0 ? ' current' : ''}`} key={key}>
+              <span>
+                <strong>{t(`session:exportDialog.${key}.label`)}</strong>
+                <small>{t(`session:exportDialog.${key}.detail`)}</small>
+              </span>
+              {index === 0 && <Check className="fig-mode-check" />}
+            </div>
+          ))}
+          <p className="fig-label">{t('session:exportDialog.range')}</p>
+          <div className="fig-range">
+            <span>{t('session:exportDialog.every')}</span>
+            <span className="current">
+              {t('session:exportDialog.recent')} 5 {t('session:exportDialog.turnsUnit')}
+            </span>
+          </div>
+        </div>
+      );
+    case 'folders':
+      return (
+        <div className="fig fig-folders" aria-hidden="true">
+          <div className="fig-crumb">
+            <span>/data/state/native/3f2a…</span>
+            <i className="fig-pulse">
+              <FolderCode />
+            </i>
+            <i className="fig-pulse">
+              <Brain />
+            </i>
+          </div>
+          <div className="fig-folders-legend">
+            <span>
+              <FolderCode /> {t('help:figures.folders.work')}
+            </span>
+            <span>
+              <Brain /> {t('help:figures.folders.records')}
+            </span>
+          </div>
+        </div>
+      );
+    case 'tasks':
+      return (
+        <div className="fig fig-tasks" aria-hidden="true" inert>
+          <TaskChecklist
+            working
+            tasks={[
+              { id: '1', content: t('help:figures.tasks.read'), status: 'completed' },
+              {
+                id: '2',
+                content: t('help:figures.tasks.change'),
+                activeForm: t('help:figures.tasks.changing'),
+                status: 'in_progress',
+              },
+              { id: '3', content: t('help:figures.tasks.check'), status: 'pending' },
+            ]}
+          />
+          <div className="fig-message-box">{t('session:composer.placeholder')}</div>
+        </div>
+      );
+    case 'notify':
+      return (
+        <div className="fig fig-notify" aria-hidden="true">
+          <div className="fig-notify-row">
+            <span>
+              <Bell /> {t('help:figures.notify.waiting')}
+            </span>
+            <ArrowRight className="fig-notify-arrow" />
+            <span className="fig-notify-to">
+              <Monitor /> {t('help:figures.notify.here')}
+              <Smartphone /> {t('help:figures.notify.phone')}
+            </span>
+          </div>
+          <div className="fig-notify-row quiet">
+            <span>
+              <BellOff /> {t('help:figures.notify.muted')}
+            </span>
+            <ArrowRight className="fig-notify-arrow" />
+            <span className="fig-notify-to">
+              <X /> {t('help:figures.notify.nothing')}
+            </span>
+          </div>
+          <div className="fig-notify-row quiet">
+            <span>
+              <Eye /> {t('help:figures.notify.viewed')}
+            </span>
+            <ArrowRight className="fig-notify-arrow" />
+            <span className="fig-notify-to">
+              <X /> {t('help:figures.notify.seen')}
+            </span>
+          </div>
+        </div>
+      );
   }
+}
+
+// What the sync carries, as the project and the server both hold it.
+function SyncedFiles() {
+  return (
+    <ul className="fig-files">
+      {['CLAUDE.md', '.claude/skills/', '.claude/rules/'].map((name) => (
+        <li key={name}>
+          {name.endsWith('/') ? <FolderOpen /> : <FileText />}
+          <code>{name}</code>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 const slug = (name: string) =>
@@ -238,11 +391,14 @@ function Approval({
   command,
   device,
   note,
+  safety,
 }: {
   tool: string;
   command: string;
   device: string;
   note: string;
+  // Why a safety check asks: the card then counts down, as one does in Auto approval.
+  safety?: string;
 }) {
   const t = useT();
   return (
@@ -261,8 +417,25 @@ function Approval({
           {t('session:tool.copyInput')}
         </div>
         <code className="fig-approval-command">{command}</code>
+        {safety && (
+          <div className="fig-approval-safety">
+            <ShieldAlert />
+            <span>
+              <b>{t('session:approval.safety')}</b>
+              <small>{safety}</small>
+            </span>
+          </div>
+        )}
         <div className="fig-approval-foot">
-          <small>{note}</small>
+          {safety ? (
+            <small className="fig-approval-countdown">
+              <Timer />
+              {t('session:approval.countdown', { time: '1:42' })}
+              <u>{t('session:approval.hold')}</u>
+            </small>
+          ) : (
+            <small>{note}</small>
+          )}
           <span className="fig-pill">
             <X />
             {t('session:approval.deny')}

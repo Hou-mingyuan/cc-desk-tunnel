@@ -486,6 +486,17 @@ export class SessionStore {
       )
       .get(sessionId);
   }
+  // What Claude Code last said the account offers, in whichever session it said it: the newest such event, found
+  // from the end.
+  latestCapabilities() {
+    const row = this.database
+      .prepare(
+        "SELECT data FROM events WHERE json_extract(data, '$.payload.type') = 'native.capabilities' ORDER BY rowid DESC LIMIT 1",
+      )
+      .get();
+    const payload = row ? (JSON.parse(String(row.data)) as SessionEvent).payload : undefined;
+    return payload?.type === 'native.capabilities' ? payload : null;
+  }
   // The session's last reading of its native state.
   lastMetrics(sessionId: string) {
     const row = this.database
@@ -621,6 +632,8 @@ export class SessionStore {
       device: place.device,
       projectPath: place.projectPath ?? source.projectPath,
       autoTitle: false,
+      // A copy is heard from until it is muted in its turn.
+      muted: undefined,
       // Claude Code forks a session beside it, in the directory it works in.
       nativeRoot: native
         ? (source.nativeRoot ?? source.id)
@@ -1038,6 +1051,13 @@ export class SessionStore {
     session.title = title;
     session.autoTitle = false;
     session.updatedAt = new Date().toISOString();
+    this.save(session);
+    return session;
+  }
+  mute(sessionId: string, muted: boolean) {
+    const { session } = this.get(sessionId);
+    if (muted) session.muted = true;
+    else delete session.muted;
     this.save(session);
     return session;
   }

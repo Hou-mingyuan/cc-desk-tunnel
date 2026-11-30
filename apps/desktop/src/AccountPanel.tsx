@@ -19,7 +19,8 @@ import type {
 } from '@cc-desk-tunnel/protocol';
 import { wordsText } from '@cc-desk-tunnel/i18n';
 import { localeOf, type T, useT } from './i18n.ts';
-import UsagePanel, { dollars, quotaName, tokens } from './UsagePanel.tsx';
+import UsagePanel, { dollars, tokens } from './UsagePanel.tsx';
+import { quotaName } from './quota.ts';
 import type { ProxyClient } from './client.ts';
 import { IconButton, Page, Row, Switch } from './ui.tsx';
 import { setPrefs, usePrefs } from './prefs.ts';
@@ -432,8 +433,8 @@ export default function AccountPanel({
                     {window.utilization == null
                       ? t('account:quota.noUtilization')
                       : t('account:quota.utilization', {
-                          used: window.utilization,
-                          left: Math.max(0, 100 - window.utilization),
+                          used: Math.round(window.utilization),
+                          left: Math.max(0, 100 - Math.round(window.utilization)),
                         })}
                   </span>
                 </div>

@@ -92,7 +92,7 @@ Claude Code（简称 CC）运行在你自己的 Linux 服务器上，会话、�
 | ⌨️ **终端客户端** | `ccdt` 在自己的终端里打开原版 Claude Code，与图形客户端共用会话、上下文和调用统计；更省 5 小时额度（见[账号须知](docs/account.md)） |
 | 🤖 **与其他 agent 协作** | 其他 agent 和脚本经 `ccdt -p` 派发、跟进任务并处理审批，编辑器经 `ccdt acp` 接入；Claude 也能调用电脑上的命令行 agent |
 | 📂 **文件面板** | 浏览本机、服务端和其他在线电脑的文件：预览、上传下载、在不同位置之间复制粘贴 |
-| 📱 **浏览器与手机** | 可选开启：操作在线电脑上的会话，或新建在服务端执行的普通会话；手机上可安装为应用；不增加端口或容器 |
+| 📱 **浏览器与手机** | 可选开启：操作在线电脑上的会话，在它们已有的项目里新建会话，或新建在服务端执行的普通会话；手机上可安装为应用；不增加端口或容器 |
 | 📊 **账号与用量** | 在客户端里登录、退出服务端的 Claude 账号，查看额度、重置时间和调用统计；提示缓存过期前可自动压缩 |
 | ⏰ **定时任务** | 到点由客户端向指定会话或新会话发送预设提示词，也可以直接让 Claude 帮你设置 |
 | ⬆️ **升级与备份** | 在客户端里一键升级服务端和 Windows 客户端，不必登录服务器；服务端一条命令备份与还原 |
@@ -126,7 +126,7 @@ Claude Code（简称 CC）运行在你自己的 Linux 服务器上，会话、�
 在服务器上执行：
 
 ```sh
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install.sh)"
+sudo bash -c "$(curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install.sh)"
 ```
 
 一路回车即可。装完会打印客户端要填的**服务地址、证书指纹、服务凭据**，以及要在防火墙放行的端口（默认 TCP 8787，只有这一个）。以后在客户端的“设置 → 关于与更新”里就能升级服务端，一般不用再登录服务器。
@@ -166,18 +166,18 @@ Windows 安装包自带 PowerShell 7、OpenSSH 和 `ccdt`，不用另装任何�
 <a id="杀毒软件与-smartscreen"></a>
 
 > [!NOTE]
-> Windows 安装包没有代码签名。首次运行出现“Windows 已保护你的电脑”时，点“更多信息 → 仍要运行”；内置组件被安全软件拦截时先核对再放行，见[杀毒软件与 SmartScreen](docs/troubleshooting.md#杀毒软件与-smartscreen)。macOS 客户端使用临时签名，未经过 Apple 公证。macOS 与 Linux 用户升级时需要重新下载安装包。
+> Windows 安装包没有代码签名。首次运行出现“Windows 已保护你的电脑”时，点“更多信息 → 仍要运行”；内置组件被安全软件拦截时先核对再放行，见[杀毒软件与 SmartScreen](docs/troubleshooting.md#杀毒软件与-smartscreen)。macOS 客户端使用临时签名，未经过 Apple 公证。macOS 客户端可在应用内下载、安装更新并重新打开。Linux 用户升级时需下载并安装新版。
 
 单独安装 `ccdt`（只为当前用户安装，不需要管理员权限，装好后运行 `ccdt login`）：
 
 ```powershell
 # Windows（PowerShell）
-irm https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.ps1 | iex
+irm https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.ps1 | iex
 ```
 
 ```sh
 # macOS、Linux（实验性）
-curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.sh | sh
+curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh
 ```
 
 脚本安装最新正式版并按 `SHA256SUMS` 校验；服务端不是最新版时，指定与它相同的版本，见[终端客户端](docs/cli.md#安装)。
@@ -192,7 +192,7 @@ curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deplo
 ### 4. 接入更多电脑
 
 - **其他电脑**：装图形客户端或 `ccdt`，登录同一个服务端。它们的项目和会话随即出现在每一端的“其他设备”下，会话也能按名字连到它们。没有图形界面的机器运行 `ccdt online` 保持在线，开机常驻见[保持在线](docs/cli.md#保持在线)。
-- **浏览器与手机**：在桌面客户端“设置 → 浏览器访问”中开启，用服务凭据登录显示的地址，建议开启两步验证。浏览器本身不是执行端：它操作在线电脑上的会话，或新建在服务端执行的普通会话。见[浏览器访问](docs/server-web.md)；不用时保持默认关闭。
+- **浏览器与手机**：在桌面客户端“设置 → 浏览器访问”中开启，用服务凭据登录显示的地址，建议开启两步验证。浏览器本身不是执行端：它操作在线电脑上的会话，在它们已有的项目里新建会话，或新建在服务端执行的普通会话。见[浏览器访问](docs/server-web.md)；不用时保持默认关闭。
 
 <a id="安全须知"></a>
 
@@ -202,7 +202,7 @@ curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deplo
 > **服务器必须是你自己控制、可信的机器。** 连接期间，服务器能以你的用户身份在每台已连接的电脑上执行任意命令。服务器被攻陷，等于这些电脑都被攻陷；接入的电脑越多，影响面越大。
 
 1. 🔑 **服务凭据等同于完全控制权。** 拿到它的人能用你的 Claude 账号，并在你每台已连接的电脑上执行任意命令。用脚本生成的随机凭据，不要改成短口令，不要截图或贴到聊天、issue 里；泄漏后在服务器上运行 `sudo cc-desk-tunnel token` 更换。
-2. 🧱 **不是沙箱。** Claude 能访问你的用户在那台电脑上能访问的一切，不只是项目目录，也能连到你其他在线的电脑。项目只靠提示词引导它在项目内工作、到其他电脑上只做你要求的事，审批沿用 Claude Code 自己的机制。
+2. 🧱 **不是沙箱。** Claude 能访问你的用户在那台电脑上能访问的一切，不只是项目目录，也能连到你其他在线的电脑。审批沿用 Claude Code 自己的机制：服务端告诉自动审批项目在哪，项目内照本地项目的规矩放行，改项目以外的东西要你说过才放行；其他电脑按它对待任何 SSH 主机的规矩判断。这是逐条判断，可能误判，不是隔离。删掉整个盘、主目录这类命令（用 `rm` 删项目目录也算），发到你电脑上时也和在本机一样，任何审批模式下都先问你。服务器内核支持 Landlock 时，Claude 和插件读不到服务凭据、改不了服务程序，冒充不了你的客户端。
 3. 📤 **数据会离开本机。** Claude 读取的文件片段和命令输出经你的服务器发往模型服务；服务器上存着会话记录和 Claude 登录凭据，备份文件同样包含这些秘密。
 4. 🔏 **指纹要从可信渠道取得。** 使用自签证书时，证书指纹应来自你自己登录服务器看到的安装汇总，而不是别人转发的消息。
 

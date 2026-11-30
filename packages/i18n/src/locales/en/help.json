@@ -142,6 +142,31 @@
       "phone": "Phone · browser",
       "thisBrowser": "This browser",
       "phoneNote": "Check progress, approve, add instructions"
+    },
+    "tasks": {
+      "read": "Read the code",
+      "change": "Add the monthly total",
+      "changing": "Adding the monthly total",
+      "check": "Run it to check"
+    },
+    "sync": {
+      "computer": "The project on your computer",
+      "copy": "Sync",
+      "server": "Server",
+      "reads": "Claude Code reads this copy"
+    },
+    "folders": {
+      "work": "Working folder",
+      "records": "Memory and transcripts"
+    },
+    "notify": {
+      "waiting": "Session A · approval waiting",
+      "here": "System notification",
+      "phone": "Pushed to phone",
+      "muted": "Session B · muted",
+      "nothing": "Nothing",
+      "viewed": "Session you’re looking at",
+      "seen": "Not again"
     }
   },
   "articles": {
@@ -161,7 +186,11 @@
         },
         "note1": {
           "title": "Now and then it creates files on the server",
-          "text": "When a path in the steps starts with `/data/state/native/`, Claude is working on the server. Tell it “do it on my computer instead”."
+          "text": "When the project is on your computer but a path in the steps starts with `/data/state/native/`, Claude is working on the server. Tell it “do it on my computer instead”."
+        },
+        "tip2": {
+          "title": "The server is a place to work too",
+          "text": "The server’s own environment is there to use too: a plain session started in a browser or on a phone runs on the server, and Claude may keep files or prepare work there. When the project is on your computer, though, the change has to end up on that computer; left on the server, it isn’t done."
         }
       }
     },
@@ -231,10 +260,14 @@
         "tip1": {
           "title": "Right-click a session",
           "text": "Pin, rename, export to Markdown and open in `ccdt` are in the session’s context menu (or ⋯)."
-        }
+        },
+        "export": "Export as Markdown",
+        "p1": "Right-click a session (or ⋯) → “Export Markdown”. Keep only the questions and answers, add what you said mid-turn, or every step (thinking and tool calls); and all turns or only the last few. Older history beyond what is loaded is read apart, without loading it into the conversation.",
+        "actions1": ["Export this session"]
       },
       "news": {
-        "list2": "The server keeps the projects, and every client sees the same ones"
+        "list2": "The server keeps the projects, and every client sees the same ones",
+        "p1": "Choose what and how much to export to Markdown"
       }
     },
     "conversation": {
@@ -254,7 +287,21 @@
           "title": "The status dot stops and says how long nothing has come",
           "text": "It only means no new messages arrived in that time, not that something went wrong; long commands often do this."
         },
+        "tasks": "Task list",
+        "p2": "For longer work Claude lists the steps first and ticks them off as it goes. While some are left, the list shows above the message box; click its title to fold it. `ccdt status` and ACP editors show the progress too. Newer models don’t keep a list on their own, so this server turns it on for them; turn off “Task list” in the CLI settings if you don’t want it.",
+        "prompts1": {
+          "title": "Try saying",
+          "items": [
+            {
+              "text": "Add a small feature to this project in steps: read the code, change it, then run it to check. Track the steps in a task list"
+            }
+          ]
+        },
+        "actions1": ["Open CLI settings"],
         "keys": "Keyboard shortcuts"
+      },
+      "news": {
+        "p2": "The task list shows above the message box"
       }
     },
     "approval": {
@@ -264,6 +311,7 @@
       "blocks": {
         "list1": [
           "**Auto approval most of the time** (the default): Claude Code weighs the risk itself and asks you only when it needs to.",
+          "**Auto approval knows where the project is**: the project folder on the session’s computer goes by the rules of a local project, so editing, building, testing and committing go ahead; changes outside it go ahead only when you asked for them — a word in your message is enough. It judges each command; it doesn’t isolate anything.",
           "**Auto approval when nobody is watching**: the other modes stop at an approval and wait for someone. Auto approval asks now and then too; with [“Deny instead of asking”](#unattended#deny) it never stops.",
           "**Switching**: click the bottom left of the input box, or press [[cycleMode]] to go through the modes.",
           "**When it asks you**, an approval card appears in the conversation, saying what it wants to do and on which computer. You can approve from your phone or a browser too."
@@ -271,8 +319,9 @@
         "approval": "The approval card: allow it once, or deny it and say why.",
         "note1": {
           "title": "A “Claude Code safety check” asks in every mode",
-          "text": "Some actions always need your confirmation by Claude Code’s own safety checks, in Auto approval and Bypass permissions too. Such cards say “Claude Code safety check”."
+          "text": "Some actions always need your confirmation by Claude Code’s own safety checks, in Auto approval and Bypass permissions too, such as deleting a whole drive, a home folder or the project. It doesn’t see the commands it sends to your computers, so the service checks those against the same list. Such cards say “Claude Code safety check”. In Auto approval and Bypass permissions, nobody answering one within 2 minutes denies it: Claude skips that step, carries on and tells you at the end. “Keep waiting” stops the countdown. After 3 in a row go unanswered, the next are denied at once until you send a message."
         },
+        "safety": "Removing the home folder on another computer: marked as a safety check, it can be allowed, denied or kept waiting before the countdown ends.",
         "warn1": {
           "title": "Bypass permissions",
           "text": "Asks about nothing except the safety checks, including deleting files and running any command on your computer. It isn’t offered until you allow it in [General](settings:general); use it only on a test machine or a virtual machine."
@@ -301,7 +350,8 @@
         ],
         "list1": ["Giving Claude a file needs no panel: drag it into the input box."],
         "list2": [
-          "The numbered folders on the server are the sessions’ working folders; each is marked with the project or session it belongs to."
+          "The numbered folders on the server are the sessions’ working folders; each is marked with the project or session it belongs to.",
+          "On the server, the two buttons at the end of the path open the session’s working folder, and the memory and conversation records Claude keeps for it."
         ],
         "prompts1": {
           "title": "Or just have Claude move them",
@@ -313,7 +363,7 @@
         }
       },
       "news": {
-        "list2": "The file panel marks which session a working folder on the server belongs to"
+        "list2": "Open a server session’s working folder and records in one click"
       }
     },
     "schedules": {
@@ -439,7 +489,7 @@
         ],
         "code1": {
           "label": "Install on Linux and macOS",
-          "text": "curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.sh | sh"
+          "text": "curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh"
         },
         "code2": {
           "label": "Run it in the background",
@@ -481,7 +531,7 @@
           }
         ],
         "list1": [
-          "The browser runs no commands itself: it works with sessions on computers that are online, or starts plain sessions that run on the server, where Claude can still work on your online computers by name.",
+          "The browser runs no commands itself: it works with sessions on computers that are online, starts sessions in their existing projects, or starts plain sessions that run on the server, where Claude can still work on your online computers by name.",
           "Keep it off while you don’t use it."
         ]
       }
@@ -554,7 +604,10 @@
         "table1": {
           "head": ["Follow up", "What it does"],
           "rows": [
-            ["`ccdt status <session>`", "What it’s doing, what it’s waiting for"],
+            [
+              "`ccdt status <session>`",
+              "What it’s doing, what it’s waiting for, how far its task list is"
+            ],
             ["`ccdt tell <session> \"…\"`", "Add an instruction on the way"],
             ["`ccdt wait <session>`", "Wait until the turn ends"],
             [
@@ -585,6 +638,7 @@
         "list1": [
           "Sessions go to the project of the folder the editor has open, and show here too.",
           "Approvals become the editor’s permission requests; the model, effort and approval mode are picked in the editor.",
+          "Claude’s task list goes to the editor as ACP’s plan, shown where the editor supports it.",
           "ACP has no questions: Claude’s question shows as its reply, and your next message is the answer.",
           "Nothing can be added to a turn under way; to steer, cancel and send again."
         ],
@@ -601,7 +655,7 @@
       "blocks": {
         "list1": [
           "**Use `ccdt` when the 5-hour quota is tight**: the desktop client runs through the official Agent SDK. Community measurements put the share of the same use counted against the 5-hour quota at about twice that of the interactive CLI; the weekly quota is not affected. See [how ccdt is best used](#ccdt).",
-          "**Quota beside the input box**: turn it on in [Appearance](settings:appearance).",
+          "**Quota beside the input box**: turn it on in [Appearance](settings:appearance). It shows the 5-hour and the whole account’s weekly use; when the model in use has a weekly limit of its own that is further used (such as Fable on Max), that one is shown instead, named after the model.",
           "**Fast mode doesn’t use the plan’s quota**: on a subscription it is charged straight to extra usage; see [Fast mode](#model-settings#fast).",
           "**The call log**: each request’s model, tokens and equivalent cost; the amounts are estimated at API prices, not a bill.",
           "**The quota is empty**: it comes from a run of Claude Code; send a message, or refresh on the account page."
@@ -661,6 +715,10 @@
           "title": "Finding a setting",
           "text": "The search box at the top left of the settings page finds settings by what they do, such as “tray”, “quota” or “compact”. A setting that is hard to follow has a ? beside it, which opens the passage about it."
         },
+        "tip2": {
+          "title": "Display language",
+          "text": "Follows the system by default; change it to Chinese or English under [Appearance](settings:appearance). For `ccdt`: `ccdt config ccdt.language`. The language Claude replies in is set apart, in [Memory and instructions](#memory#habits)."
+        },
         "scopes": "Settings come in three groups",
         "table2": {
           "head": ["Group", "A change affects"],
@@ -694,6 +752,9 @@
           ]
         },
         "actions1": ["Open CLI settings"]
+      },
+      "news": {
+        "tip2": "The interface comes in English too, following the system"
       }
     },
     "context": {
@@ -869,13 +930,20 @@
             ],
             [
               "**`CLAUDE.md` and `AGENTS.md` in the project**",
-              "In the project folder on your computer. Claude Code is on the server and **doesn’t read them on its own**"
+              "In the project folder on your computer. Claude Code is on the server and **doesn’t read them on its own**; [synced](#memory#project) to the server, they are read"
             ],
             ["**Auto memory**", "Notes Claude keeps itself, saved on the server by project"]
           ]
         },
         "project": "Having Claude read your project’s instructions",
-        "p1": "The easy way is a line in the global instructions, which every session will follow from then on:",
+        "p0": "There are two ways. One is to sync them to the server: Claude Code reads the server’s copy, from the next message on.",
+        "list0": [
+          "Choose “Sync project instructions and skills” in the session’s context menu (or ⋯), the project’s menu in the sidebar, after `/` in the input box, or in [Global instructions](settings:instructions).",
+          "It syncs `CLAUDE.md`, `CLAUDE.local.md`, and the rules, skills, commands and agents under `.claude/`. The project’s settings and MCP servers are not synced: they would run on the server.",
+          "Both sides are compared first: new files are copied; ones that differ can be replaced, or handed to Claude with a prompt to compare and merge them. It works from the server back to the computer too."
+        ],
+        "actions0": ["Sync this session’s project"],
+        "p1": "The other is to have each session read them, with a line in the global instructions:",
         "code1": {
           "label": "Put in the global instructions",
           "text": "On entering a project, first read CLAUDE.md or AGENTS.md at the project’s root (if there is one), and work by what it says."
@@ -898,6 +966,9 @@
           "**Built-in commit and PR instructions**: the official ways of committing and opening PRs, and the state of the repository, that come with it. If you have conventions of your own, turn it off and write them into the global instructions."
         ],
         "actions1": ["Open Global instructions", "Open CLI settings"]
+      },
+      "news": {
+        "p0": "Sync a project’s instructions and skills to the server"
       }
     },
     "execution": {
@@ -955,18 +1026,133 @@
         "actions1": ["Open CLI settings"]
       }
     },
+    "plugins": {
+      "title": "Plugins",
+      "lead": "When something happens, the server runs a plugin’s command: push approvals, questions and finished tasks to your phone, or into a system of your own.",
+      "words": "plugins notifications push hooks events ntfy Telegram DingTalk Feishu WeCom webhook",
+      "blocks": {
+        "p1": "A plugin is a folder in the `plugins` folder of the server’s data directory, written as a Claude Code plugin is. It works a moment after it is put there, with no restart.",
+        "prompts1": {
+          "items": [
+            {
+              "text": "Write a plugin that pushes to my Telegram when you wait for my approval or finish a turn",
+              "note": "Claude writes it as “Developing plugins” says and puts it on the server; fill in the bot token in the settings and it works."
+            },
+            {
+              "text": "Look at the plugin log and tell me why the last push didn’t go out"
+            }
+          ]
+        },
+        "steps1": [
+          {
+            "title": "Install",
+            "text": "Have Claude write it, or put a plugin’s folder in `plugins` in the server’s data directory (`/data/state/plugins` in the container of a Docker deployment)."
+          },
+          {
+            "title": "Set up",
+            "text": "Open it in Settings → Plugins and fill in what it asks for, such as where to push or a token.",
+            "action": "Plugin settings"
+          },
+          {
+            "title": "Try",
+            "text": "Under “Events”, click “Try” to run it once on an example; the result is in the log below. Switch off the events you don’t want pushed."
+          }
+        ],
+        "events": "Events plugins can handle",
+        "table1": {
+          "head": ["Event", "When"],
+          "rows": [
+            ["`ApprovalRequested`", "Waiting for approval, including of a plan"],
+            ["`QuestionAsked`", "Claude asks a question and waits for your answer"],
+            ["`TerminalWaiting`", "A `ccdt` terminal waits for you to confirm"],
+            ["`WaitResolved`", "One of the waits above was answered, or the run ended"],
+            ["`BackgroundOnly`", "The turn is answered; only background tasks are left"],
+            ["`RunError`", "A run hit an error"],
+            ["`RunEnded`", "A turn ended: completed, failed or stopped"],
+            ["`DeviceOnline` · `DeviceOffline`", "A computer went online or offline"]
+          ]
+        },
+        "warn1": {
+          "title": "Install only plugins you trust",
+          "text": "A plugin’s commands are limited as Claude is: where the server supports it they can’t read the service token, but they can run commands on your computers that are online. Install only ones you wrote, Claude wrote for you, or that come from a source you trust."
+        }
+      }
+    },
+    "plugin-dev": {
+      "title": "Developing plugins",
+      "lead": "Written as a Claude Code plugin is: a folder and a hooks.json, with its settings declared in plugin.json.",
+      "words": "developing plugins hooks.json plugin.json userConfig matcher CLAUDE_PLUGIN_ROOT CLAUDE_PLUGIN_DATA CLAUDE_PLUGIN_OPTION environment variables spec",
+      "blocks": {
+        "p1": "A plugin is a folder in the server’s `plugins` folder, and the folder’s name is its id (lowercase letters, digits, `.`, `_`, `-`). Changes take effect a moment later.",
+        "code1": {
+          "label": "Layout",
+          "text": "<id>/\n├── .claude-plugin/plugin.json   name, version, settings (optional)\n├── hooks/hooks.json             which command each event runs\n└── notify.mjs                   the plugin’s own program"
+        },
+        "hooks": "hooks.json",
+        "code2": {
+          "label": "Run your own script when a turn completes or fails",
+          "text": "{\n  \"hooks\": {\n    \"RunEnded\": [\n      {\n        \"matcher\": \"completed|failed\",\n        \"hooks\": [\n          { \"type\": \"command\", \"command\": \"node\", \"args\": [\"${CLAUDE_PLUGIN_ROOT}/notify.mjs\"], \"timeout\": 20 }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "list1": [
+          "`type` is `command` only. With `args`, `command` is started directly; without, it is given to the shell.",
+          "`matcher` is written as in Claude Code: none or `*` matches all, `a|b` lists names, anything else is a regular expression. The field it is held against is in the table below.",
+          "`timeout` is in seconds, 60 by default and 600 at most; on it, the command ends with what it started. At most 8 commands run at once.",
+          "The event is one JSON object on standard input. `CLAUDE_PLUGIN_ROOT` is the plugin’s folder, `CLAUDE_PLUGIN_DATA` a folder for its state, and each setting is `CLAUDE_PLUGIN_OPTION_<KEY>`, the key in capitals. `args` may hold `${CLAUDE_PLUGIN_ROOT}` and `${user_config.KEY}`.",
+          "What a command prints goes to the log, with secrets that appear as they are replaced by `***`."
+        ],
+        "settings": "Settings",
+        "code3": {
+          "label": ".claude-plugin/plugin.json",
+          "text": "{\n  \"name\": \"notify\",\n  \"displayName\": \"Telegram\",\n  \"version\": \"1.0.0\",\n  \"userConfig\": {\n    \"token\": { \"type\": \"string\", \"title\": \"Bot token\", \"sensitive\": true, \"required\": true },\n    \"done\": { \"type\": \"boolean\", \"title\": \"Turn ended\", \"default\": true }\n  }\n}"
+        },
+        "list2": [
+          "`type` is `string`, `number` or `boolean`; `title` is required, and `description`, `required` and `default` are optional. Text may have `options` (a list to pick from), a number `min` and `max`.",
+          "A `sensitive` value can’t be read back once saved; only the commands get it. While a required setting has no value, the plugin doesn’t run.",
+          "The settings page draws its form from these declarations; the plugin’s code takes no part in drawing it."
+        ],
+        "fields": "What an event holds",
+        "table1": {
+          "head": ["Event", "More fields (what matcher is held against in brackets)"],
+          "rows": [
+            ["`ApprovalRequested`", "`wait_id`, `tool_name` (`tool_name`)"],
+            ["`QuestionAsked`", "`wait_id`, `tool_name`"],
+            ["`TerminalWaiting`", "`wait_id`"],
+            ["`WaitResolved`", "`wait_id`, `waiting`, `tool_name`, `allowed` (`waiting`)"],
+            ["`RunError`", "`code`, `message` (`code`)"],
+            [
+              "`RunEnded`",
+              "`status`: `completed`, `failed`, `cancelled`; `reason`, `duration_ms`, `error` (`status`)"
+            ],
+            ["`DeviceOnline` · `DeviceOffline`", "`device`"]
+          ]
+        },
+        "list3": [
+          "Every event has `version`, `hook_event_name` and `timestamp`; a session’s event also has `session_id`, `session_title`, `project_path`, `run_id`, `device` (`id`, `name`, `platform`), `model`, `permission_mode`, `context` and `quota`. A field with no value is left out.",
+          "Events hold nothing of the conversation, nor tools’ input and output. `reason` and `message` are words for people: don’t act on their text.",
+          "The spec only grows: events and fields added later leave existing plugins working, and unknown events and fields are ignored."
+        ]
+      }
+    },
     "background": {
       "title": "Background and notifications",
-      "lead": "Closing the window doesn’t disconnect; you’re told when a task is done or needs you.",
-      "words": "tray background notification disconnect reconnect sleep several servers window",
+      "lead": "Closing the window doesn’t disconnect; you’re told when a task is done or needs you, on your phone too if you like.",
+      "words": "tray background notification disconnect reconnect sleep several servers window push phone mute silence",
       "blocks": {
         "list1": [
           "**Closing the window only sends it to the tray**: the connection and tasks go on; right-click the tray icon and choose “Quit” to disconnect. While connected, the computer doesn’t go to sleep on its own.",
-          "**Notifications**: while the window is not in front, you’re told of tasks done or failed, approvals waiting and questions from Claude; each kind can be turned off on its own.",
+          "**Notifications**: while the window is not in front, you’re told of tasks done or failed, approvals waiting and questions from Claude; each kind can be turned off on its own. The session you’re looking at isn’t notified again.",
           "**A dropped network needs nothing from you**: the client reconnects by itself, and tasks go on on the server. A task stops only after the computer has been offline for 5 minutes; when back, click “Continue”.",
           "**Several servers**: one window each, with their own credentials, drafts and scheduled tasks."
         ],
-        "actions1": ["Notification settings"]
+        "actions1": ["Notification settings", "Plugin settings"],
+        "push": "Push to your phone",
+        "p1": "Away from the computer, a [plugin](#plugins) pushes approvals, questions and finished tasks to your phone. Plugins run on the server and are shared by every device; a session you’re looking at on the computer isn’t pushed. What each plugin pushes can be switched off event by event in its settings.",
+        "mute": "Mute",
+        "list2": [
+          "**Mute the session that’s too loud**: click “Mute” in the session menu, the File menu or the notification list. No window notifies of it any more and no plugin pushes it, approvals and questions included.",
+          "**Marked in the sidebar**: a muted session has a crossed-out bell beside its name; “Settings → Notifications” lists them all, each unmuted with one click.",
+          "**From ccdt too**: `ccdt mute <session>` and `ccdt unmute <session>`, for dispatched sessions that shouldn’t disturb anyone."
+        ]
       }
     },
     "upgrade": {
@@ -986,7 +1172,7 @@
           },
           {
             "title": "Then the client",
-            "text": "On Windows it downloads and installs in the client, or from GitHub while the server has no installer ready yet; on macOS and Linux, download and install it again."
+            "text": "On Windows it downloads and installs in the client, or from GitHub while the server has no installer ready yet; on macOS it downloads the same version from GitHub, from the Update menu or the sign-in page, and opens again; on Linux, download and install it again."
           }
         ],
         "list1": [
@@ -1001,7 +1187,8 @@
       "blocks": {
         "list1": [
           "**The service token is full control**: don’t take screenshots of it or paste it into chats and issues. If it leaks, run `sudo cc-desk-tunnel token` on the server to change it.",
-          "**It’s not a sandbox**: Claude can reach everything your user can on that computer, and can connect to your other computers that are online.",
+          "**It’s not a sandbox**: Claude can reach everything your user can on that computer, and can connect to your other computers that are online. Auto approval lets through only work in the project and what you asked for, but it judges each command and can be wrong.",
+          "**The server’s secrets**: where the server’s kernel has Landlock, Claude and the plugins can’t read the service token or change the service’s program, so they can’t pass for your clients.",
           "**Data leaves your computer**: the parts of files it reads and the output of commands go through the server to the model service.",
           "**Browser access**: keep it off while you don’t use it, and use two-step verification while it is on."
         ],
@@ -1099,7 +1286,7 @@
           {
             "q": "Claude created files on the server?",
             "a": [
-              "That happens when the paths in the steps start with `/data/state/native/`. Tell it “do it on my computer instead”."
+              "That happens when the project is on your computer but the paths in the steps start with `/data/state/native/`. Tell it “do it on my computer instead”."
             ]
           },
           {
@@ -1111,7 +1298,7 @@
           {
             "q": "Two windows changing things in one folder at once?",
             "a": [
-              "You’re told when sessions of two connections run in the same folder at once; their changes may overwrite each other."
+              "You’re told when sessions of two connections run in the same folder at once; their changes may overwrite each other. You can dismiss the note; it comes back only when yet another session starts running there."
             ]
           }
         ]
@@ -1126,6 +1313,12 @@
     "shortcut": "the shortcut for “{{action}}”",
     "keys": "Shortcuts can be seen and changed in Settings → Shortcuts; typing / in the input box opens the command menu.",
     "desktopOnly": "Only in the desktop client, not in a browser.",
-    "related": "Related"
+    "related": "Related",
+    "newsCovered": "Where the help covers it",
+    "changelog": "What each version changed is in the [changelog](changelog.md) (in Chinese)."
+  },
+  "unable": {
+    "sync": "Select a session of a project on your computer first; desktop client only",
+    "session": "Select a session first"
   }
 }

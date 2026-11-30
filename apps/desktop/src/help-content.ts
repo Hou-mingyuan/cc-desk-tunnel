@@ -49,7 +49,14 @@ import type { Section } from './SettingsPage.tsx';
 // `Sources` above an article names the pages of https://code.claude.com/docs/en/ its facts come from. Those facts
 // change with Claude Code, not with this program: check them again when its behaviour changes.
 
-export type Doing = 'addProject' | 'newSession' | 'schedules' | 'files' | 'chat';
+export type Doing =
+  | 'addProject'
+  | 'newSession'
+  | 'schedules'
+  | 'files'
+  | 'chat'
+  | 'syncInstructions'
+  | 'exportSession';
 export type Target = { article: string } | { settings: Section } | { doing: Doing };
 export type Prompt = { text: string; note?: string };
 type Fresh = { since?: string; news?: string };
@@ -76,12 +83,18 @@ export type Figure =
   | 'map'
   | 'approval'
   | 'remote-approval'
+  | 'safety-approval'
   | 'modes'
   | 'terminal'
   | 'agents'
   | 'cache'
   | 'quota'
-  | 'devices';
+  | 'devices'
+  | 'sync'
+  | 'export'
+  | 'folders'
+  | 'tasks'
+  | 'notify';
 export type Article = {
   id: string;
   group: GroupId;
@@ -152,6 +165,11 @@ const shapes: ArticleShape[] = [
         key: 'note1',
         tone: 'note',
       },
+      {
+        kind: 'callout',
+        key: 'tip2',
+        tone: 'tip',
+      },
     ],
     related: ['first-steps', 'remote-ops', 'safety'],
   },
@@ -213,6 +231,32 @@ const shapes: ArticleShape[] = [
         key: 'tip1',
         tone: 'tip',
       },
+      {
+        kind: 'heading',
+        id: 'export',
+        since: '0.3.22',
+      },
+      {
+        kind: 'p',
+        key: 'p1',
+        since: '0.3.22',
+        news: true,
+      },
+      {
+        kind: 'figure',
+        name: 'export',
+        since: '0.3.22',
+      },
+      {
+        kind: 'actions',
+        key: 'actions1',
+        since: '0.3.22',
+        targets: [
+          {
+            doing: 'exportSession',
+          },
+        ],
+      },
     ],
     related: ['devices', 'conversation', 'ccdt'],
   },
@@ -229,6 +273,37 @@ const shapes: ArticleShape[] = [
         kind: 'callout',
         key: 'note1',
         tone: 'note',
+      },
+      {
+        kind: 'heading',
+        id: 'tasks',
+        since: '0.3.22',
+      },
+      {
+        kind: 'p',
+        key: 'p2',
+        since: '0.3.22',
+        news: true,
+      },
+      {
+        kind: 'figure',
+        name: 'tasks',
+        since: '0.3.22',
+      },
+      {
+        kind: 'prompts',
+        key: 'prompts1',
+        since: '0.3.22',
+      },
+      {
+        kind: 'actions',
+        key: 'actions1',
+        since: '0.3.22',
+        targets: [
+          {
+            settings: 'claude',
+          },
+        ],
       },
       {
         kind: 'heading',
@@ -264,6 +339,11 @@ const shapes: ArticleShape[] = [
         tone: 'note',
       },
       {
+        kind: 'figure',
+        name: 'safety-approval',
+        key: 'safety',
+      },
+      {
         kind: 'callout',
         key: 'warn1',
         tone: 'warn',
@@ -295,8 +375,13 @@ const shapes: ArticleShape[] = [
       {
         kind: 'list',
         key: 'list2',
-        since: '0.3.19',
+        since: '0.3.22',
         news: true,
+      },
+      {
+        kind: 'figure',
+        name: 'folders',
+        since: '0.3.22',
       },
       {
         kind: 'prompts',
@@ -638,6 +723,13 @@ const shapes: ArticleShape[] = [
         tone: 'tip',
       },
       {
+        kind: 'callout',
+        key: 'tip2',
+        tone: 'tip',
+        since: '0.3.22',
+        news: true,
+      },
+      {
         kind: 'heading',
         id: 'scopes',
       },
@@ -902,6 +994,31 @@ const shapes: ArticleShape[] = [
       },
       {
         kind: 'p',
+        key: 'p0',
+        since: '0.3.22',
+        news: true,
+      },
+      {
+        kind: 'figure',
+        name: 'sync',
+        since: '0.3.22',
+      },
+      {
+        kind: 'list',
+        key: 'list0',
+      },
+      {
+        kind: 'actions',
+        key: 'actions0',
+        since: '0.3.22',
+        targets: [
+          {
+            doing: 'syncInstructions',
+          },
+        ],
+      },
+      {
+        kind: 'p',
         key: 'p1',
       },
       {
@@ -1051,26 +1168,60 @@ const shapes: ArticleShape[] = [
     related: ['approval', 'safety'],
   },
   // Upkeep and safety
+  // Plugins
+  {
+    id: 'plugins',
+    group: 'settings',
+    icon: Plug,
+    since: '0.3.22',
+    blocks: [
+      { kind: 'p', key: 'p1' },
+      { kind: 'prompts', key: 'prompts1' },
+      { kind: 'steps', key: 'steps1', targets: [null, { settings: 'plugins' }, null] },
+      { kind: 'heading', id: 'events' },
+      { kind: 'table', key: 'table1' },
+      { kind: 'callout', key: 'warn1', tone: 'warn' },
+    ],
+    related: ['plugin-dev', 'unattended', 'safety'],
+  },
+  {
+    id: 'plugin-dev',
+    group: 'settings',
+    icon: SquareTerminal,
+    since: '0.3.22',
+    blocks: [
+      { kind: 'p', key: 'p1' },
+      { kind: 'code', key: 'code1' },
+      { kind: 'heading', id: 'hooks' },
+      { kind: 'code', key: 'code2' },
+      { kind: 'list', key: 'list1' },
+      { kind: 'heading', id: 'settings' },
+      { kind: 'code', key: 'code3' },
+      { kind: 'list', key: 'list2' },
+      { kind: 'heading', id: 'fields' },
+      { kind: 'table', key: 'table1' },
+      { kind: 'list', key: 'list3' },
+    ],
+    related: ['plugins'],
+  },
   {
     id: 'background',
     group: 'care',
     icon: BellRing,
     blocks: [
-      {
-        kind: 'list',
-        key: 'list1',
-      },
+      { kind: 'list', key: 'list1' },
+      { kind: 'heading', id: 'push', since: '0.3.23' },
+      { kind: 'p', key: 'p1', since: '0.3.23' },
+      { kind: 'heading', id: 'mute', since: '0.3.23' },
+      { kind: 'figure', name: 'notify', since: '0.3.23' },
+      { kind: 'list', key: 'list2', since: '0.3.23' },
       {
         kind: 'actions',
         key: 'actions1',
-        targets: [
-          {
-            settings: 'notifications',
-          },
-        ],
+        targets: [{ settings: 'notifications' }, { settings: 'plugins' }],
       },
     ],
-    related: ['schedules', 'upgrade'],
+    related: ['plugins', 'schedules', 'upgrade'],
   },
   {
     id: 'upgrade',

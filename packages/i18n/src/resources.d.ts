@@ -84,6 +84,7 @@ export type Resources = {
       short: {
         hour: '5 小时';
         week: '每周';
+        modelWeek: '{{model}} 每周';
       };
       none: '暂未获取额度';
       openUsage: '查看订阅用量';
@@ -192,8 +193,8 @@ export type Resources = {
   };
   cli: {
     help: {
-      main: 'ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的原版 Claude Code，与图形客户端共用会话。\n\n用法：\n  ccdt                   接着当前目录这个项目最近的会话；没有就新建\n  ccdt -r                从当前项目的会话里选一个打开（加 --all 从全部会话里选）\n  ccdt new [标题]        在当前目录新建会话\n  ccdt sessions [--all]  列出当前项目的会话；--all 列出全部；--json 输出 JSON\n  ccdt online            不开终端，让这台电脑保持在线，Claude 可以在这里执行命令；\n                         断线自动重连，Ctrl+C 结束。无图形界面的服务器上可放到后台运行\n  ccdt usage             订阅额度与调用统计\n  ccdt config            查看和修改设置：在终端里用方向键逐项选择\n  ccdt config 名称 [值]  查看或修改一项，供脚本使用；值写 default 恢复默认\n  ccdt server            已登录的服务端：选一个作为默认连接的，或登录新的\n  ccdt login [wss 地址]  登录服务端；不写地址时从图形客户端保存的里选。--fingerprint 证书指纹，\n                         --token-stdin 从标准输入读凭据，--no-save 不保存\n  ccdt logout            退出一个服务端（登录了几个时先选），其他的不受影响\n  ccdt open <会话 ID>    按 ID 打开（ID 可只写开头几位），供脚本使用\n  ccdt upgrade [--yes]   升级服务端（升级前会问；--yes 不问），再把 ccdt 换成与服务端相同的版本；\n                         有会话正在运行时会说明，可以选择强行升级（--force 不问）\n  ccdt upgrade --check   只检查有没有新版本\n  ccdt --version         版本，须与服务端相同\n\n供程序和其他 agent 使用（写法同 claude -p；详见 ccdt help agents）：\n  ccdt -p "任务"         在当前目录的项目里新建会话、发出任务，这一轮结束后输出 Claude 的回复\n                         -c 接最近的会话，-r <会话> 接指定的会话，--bg 发出后立即返回\n  ccdt status <会话>     在做什么、在等什么\n  ccdt tell <会话> "…"   追加指示：运行中就加进正在进行的这一轮\n  ccdt wait <会话>       等到这一轮结束，或 Claude 等人批准、回答\n  ccdt approve|deny <会话>  批准或拒绝 Claude 等待的请求，再等到它下次停下；ccdt answer <会话> "答案" 回答提问\n  ccdt logs <会话>       最近的对话和工具调用\n  ccdt stop <会话>       停止正在进行的这一轮\n  ccdt acp               作为 ACP（Agent Client Protocol）agent 运行，供 Zed、JetBrains、acpx 等接入\n\n选项：\n  -s                     先选服务端，再做后面的事，如 ccdt -s -r\n  --server <名称>        直接指定服务端：图形客户端里的连接名、主机名或地址，写出能区分的一段即可\n不指定时连接上一次连接的服务端。\n\n用法和本地的 claude 一样：窗口开着它就一直运行，断网会自动接回；退出 Claude Code 或关掉窗口就结束。';
-      agents: 'ccdt 供程序和其他 agent 使用：把任务交给服务端上的 Claude Code，跟进到它完成。\n会话和图形客户端里的是同一个：窗口里能看到它在做什么，也能插话、批准。\n\n派发（写法同 claude -p）：\n  ccdt -p "任务" [选项]\n    默认在当前目录的项目里新建会话；-c 接这个项目最近的会话；-r <会话> 接指定会话\n    --bg                    发出后立即返回会话 ID，不等结果\n    --output-format text|json|stream-json   默认 text：只输出 Claude 最后的回复；\n                            stream-json 逐行输出文字、思考、工具调用与结果、状态\n    --permission-mode auto|default|plan|acceptEdits|bypassPermissions\n    --model <模型>  --effort low|medium|high|xhigh|max  --title <标题>\n    --timeout <秒>          最多等这么久；到时仍在运行就返回（退出码 6）\n  任务也可以从标准输入传入：echo "任务" | ccdt -p\n\n跟进（<会话> 写会话 ID，可只写开头几位）：\n  ccdt status <会话> [--json]     在做什么、在等什么\n  ccdt wait <会话> [--timeout 秒] [--output-format …]   等到这一轮结束或需要人处理\n  ccdt tell <会话> "补充"          追加指示；Claude 正在做时加进这一轮，用来中途纠偏\n  ccdt approve <会话> [--mode auto|acceptEdits|default]   批准请求；--mode 只用于计划\n  ccdt deny <会话> ["意见"]        拒绝；对计划，意见是让它怎么改\n  ccdt answer <会话> "答案1" ["答案2" …]   按顺序回答 Claude 的提问；多选用逗号隔开\n  ccdt logs <会话> [--last N] [--json]   最近 N 条（默认 20）对话和工具调用\n  ccdt stop <会话>                停止这一轮\n  ccdt sessions [--all] --json    列出会话\n\nACP：会说 Agent Client Protocol 的编辑器和 agent（Zed、JetBrains、acpx 等）把 ccdt acp 配成 agent 命令即可，\n会话就在启动它的目录对应的项目里。\n\n退出码：0 完成（或 --bg 已发出）；2 在等批准或回答；3 失败；4 已停止；5 连不上或未登录；\n6 到 --timeout 时仍在运行；1 其他错误。结果在标准输出，说明和下一步该怎么做在标准错误。\n\njson 结果：{"session_id","state","result","is_error","approval"?}。state 为 completed、background（这一轮\n结束，后台任务还在运行，完成后 Claude 会自动接着做）、awaiting_approval、awaiting_answer、failed、cancelled\n或 running。approval 说明在等什么：{"kind":"tool","tool","input","reason"?}、{"kind":"plan","plan"}\n或 {"kind":"question","questions":[{"question","options","multiSelect"}]}。\n\n审批：Claude 请求批准或提问时，ccdt -p 和 ccdt wait 停下来，交给调用方用 approve、deny、answer 处理。\n这三个命令回复后像 ccdt -p 一样接着等、输出结果、退出码相同，等待期间提供这台电脑的执行通道；\n加 --bg 只回复不等（之后命令要在这台电脑上运行时，需图形客户端或 ccdt online 开着）。\n图形客户端里同时也能处理，谁先回答算谁的。要少被问，派发时带 --permission-mode。\n\n用法提示：\n- 任务长时，把 ccdt -p 放进你自己的后台任务里跑，它结束时你就会得知；或用 --bg 发出，之后 ccdt wait。\n- Claude 在哪台电脑上执行命令：会话所在的那台，新建的会话就是运行 ccdt 的这台。\n  ccdt -p 等待期间自己提供这台电脑的执行通道；用 --bg 发出后，要有图形客户端或 ccdt online 开着。';
+      main: 'ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的原版 Claude Code，与图形客户端共用会话。\n\n用法：\n  ccdt                   接着当前目录这个项目最近的会话；没有就新建\n  ccdt -r                从当前项目的会话里选一个打开（加 --all 从全部会话里选）\n  ccdt new [标题]        在当前目录新建会话\n  ccdt sessions [--all]  列出当前项目的会话；--all 列出全部；--json 输出 JSON\n  ccdt online            不开终端，让这台电脑保持在线，Claude 可以在这里执行命令；\n                         断线自动重连，Ctrl+C 结束。无图形界面的服务器上可放到后台运行\n  ccdt usage             订阅额度与调用统计\n  ccdt config            查看和修改设置：在终端里用方向键逐项选择\n  ccdt config 名称 [值]  查看或修改一项，供脚本使用；值写 default 恢复默认\n  ccdt server            已登录的服务端：选一个作为默认连接的，或登录新的\n  ccdt login [wss 地址]  登录服务端；不写地址时从图形客户端保存的里选。--fingerprint 证书指纹，\n                         --token-stdin 从标准输入读凭据，--no-save 不保存\n  ccdt logout            退出一个服务端（登录了几个时先选），其他的不受影响\n  ccdt open <会话 ID>    按 ID 打开（ID 可只写开头几位），供脚本使用\n  ccdt upgrade [--yes]   升级服务端（升级前会问；--yes 不问），再把 ccdt 换成与服务端相同的版本；\n                         有会话正在运行时会说明，可以选择强行升级（--force 不问）\n  ccdt upgrade --check   只检查有没有新版本\n  ccdt --version         版本，须与服务端相同\n\n供程序和其他 agent 使用（写法同 claude -p；详见 ccdt help agents）：\n  ccdt -p "任务"         在当前目录的项目里新建会话、发出任务，这一轮结束后输出 Claude 的回复\n                         -c 接最近的会话，-r <会话> 接指定的会话，--bg 发出后立即返回\n  ccdt status <会话>     在做什么、在等什么、任务清单做到哪\n  ccdt tell <会话> "…"   追加指示：运行中就加进正在进行的这一轮\n  ccdt wait <会话>       等到这一轮结束，或 Claude 等人批准、回答\n  ccdt approve|deny <会话>  批准或拒绝 Claude 等待的请求，再等到它下次停下；ccdt answer <会话> "答案" 回答提问\n  ccdt logs <会话>       最近的对话和工具调用\n  ccdt stop <会话>       停止正在进行的这一轮\n  ccdt mute|unmute <会话>  免打扰：各窗口不提醒、插件不推送这个会话；unmute 恢复\n  ccdt acp               作为 ACP（Agent Client Protocol）agent 运行，供 Zed、JetBrains、acpx 等接入\n\n选项：\n  -s                     先选服务端，再做后面的事，如 ccdt -s -r\n  --server <名称>        直接指定服务端：图形客户端里的连接名、主机名或地址，写出能区分的一段即可\n不指定时连接上一次连接的服务端。\n\n用法和本地的 claude 一样：窗口开着它就一直运行，断网会自动接回；退出 Claude Code 或关掉窗口就结束。';
+      agents: 'ccdt 供程序和其他 agent 使用：把任务交给服务端上的 Claude Code，跟进到它完成。\n会话和图形客户端里的是同一个：窗口里能看到它在做什么，也能插话、批准。\n\n派发（写法同 claude -p）：\n  ccdt -p "任务" [选项]\n    默认在当前目录的项目里新建会话；-c 接这个项目最近的会话；-r <会话> 接指定会话\n    --bg                    发出后立即返回会话 ID，不等结果\n    --output-format text|json|stream-json   默认 text：只输出 Claude 最后的回复；\n                            stream-json 逐行输出文字、思考、工具调用与结果、状态\n    --permission-mode auto|default|plan|acceptEdits|bypassPermissions\n    --model <模型>  --effort low|medium|high|xhigh|max  --title <标题>\n    --timeout <秒>          最多等这么久；到时仍在运行就返回（退出码 6）\n  任务也可以从标准输入传入：echo "任务" | ccdt -p\n\n跟进（<会话> 写会话 ID，可只写开头几位）：\n  ccdt status <会话> [--json]     在做什么、在等什么、任务清单做到哪\n  ccdt wait <会话> [--timeout 秒] [--output-format …]   等到这一轮结束或需要人处理\n  ccdt tell <会话> "补充"          追加指示；Claude 正在做时加进这一轮，用来中途纠偏\n  ccdt approve <会话> [--mode auto|acceptEdits|default]   批准请求；--mode 只用于计划\n  ccdt deny <会话> ["意见"]        拒绝；对计划，意见是让它怎么改\n  ccdt answer <会话> "答案1" ["答案2" …]   按顺序回答 Claude 的提问；多选用逗号隔开\n  ccdt logs <会话> [--last N] [--json]   最近 N 条（默认 20）对话和工具调用\n  ccdt stop <会话>                停止这一轮\n  ccdt mute|unmute <会话>         免打扰或恢复：派发的会话不想打扰人时用\n  ccdt sessions [--all] --json    列出会话\n\nACP：会说 Agent Client Protocol 的编辑器和 agent（Zed、JetBrains、acpx 等）把 ccdt acp 配成 agent 命令即可，\n会话就在启动它的目录对应的项目里。\n\n退出码：0 完成（或 --bg 已发出）；2 在等批准或回答；3 失败；4 已停止；5 连不上或未登录；\n6 到 --timeout 时仍在运行；1 其他错误。结果在标准输出，说明和下一步该怎么做在标准错误。\n\njson 结果：{"session_id","state","result","is_error","approval"?}。state 为 completed、background（这一轮\n结束，后台任务还在运行，完成后 Claude 会自动接着做）、awaiting_approval、awaiting_answer、failed、cancelled\n或 running。approval 说明在等什么：{"kind":"tool","tool","input","reason"?}、{"kind":"plan","plan"}\n或 {"kind":"question","questions":[{"question","options","multiSelect"}]}。\n\n审批：Claude 请求批准或提问时，ccdt -p 和 ccdt wait 停下来，交给调用方用 approve、deny、answer 处理。\n这三个命令回复后像 ccdt -p 一样接着等、输出结果、退出码相同，等待期间提供这台电脑的执行通道；\n加 --bg 只回复不等（之后命令要在这台电脑上运行时，需图形客户端或 ccdt online 开着）。\n图形客户端里同时也能处理，谁先回答算谁的。要少被问，派发时带 --permission-mode。\n\n用法提示：\n- 任务长时，把 ccdt -p 放进你自己的后台任务里跑，它结束时你就会得知；或用 --bg 发出，之后 ccdt wait。\n- Claude 在哪台电脑上执行命令：会话所在的那台，新建的会话就是运行 ccdt 的这台。\n  ccdt -p 等待期间自己提供这台电脑的执行通道；用 --bg 发出后，要有图形客户端或 ccdt online 开着。';
     };
     cancelled: '已取消。';
     unknownCommand: '没有这个命令：{{command}}';
@@ -358,13 +359,9 @@ export type Resources = {
       noneToPick: '这个目录还没有会话：运行 ccdt 新建一个，或用 ccdt -r --all 从全部会话里选。';
       pick: '选择会话：';
       pickHere: '选择 {{here}} 的会话：';
+      muted: '免打扰';
     };
     usage: {
-      window: {
-        five_hour: '5 小时';
-        seven_day: '7 天';
-        seven_day_opus: '7 天 Opus';
-      };
       line_other: '{{name}} 已用 {{used}} · {{count}} 次请求 · 约 ${{cost}}';
       lineReset_other: '{{name}} 已用 {{used}}，{{reset}} 重置 · {{count}} 次请求 · 约 ${{cost}}';
       none: '没有订阅额度数据：使用 API Key 或第三方接口时没有额度，用量见图形客户端的统计页。';
@@ -394,6 +391,7 @@ export type Resources = {
       approval: 'Claude 请求批准：{{tool}} {{input}}';
       approvalSafety: 'Claude 请求批准（Claude Code 安全检查）：{{tool}} {{input}}';
       reason: '原因：{{reason}}';
+      deadline: '约 {{seconds}} 秒内没人回答就会自动拒绝。';
       approvePlan: '批准：ccdt approve {{id}} [--mode auto|acceptEdits|default]；要它改计划：ccdt deny {{id}} "意见"';
       approveTool: '批准：ccdt approve {{id}}；拒绝：ccdt deny {{id}}';
       afterReplyOrWindow: '回复后 ccdt 接着等到它再停下。也可以在图形客户端里处理。';
@@ -429,6 +427,8 @@ export type Resources = {
       badMode: '--mode 只能是 auto、acceptEdits 或 default。';
       approvalNotAsking: 'Claude 在请求批准，不是提问：用 ccdt approve {{id}} 或 ccdt deny。';
       answerCount_other: 'Claude 问了 {{count}} 个问题，要按顺序给 {{count}} 个答案：';
+      muted: '已设免打扰：各窗口不再提醒，插件不再推送。';
+      unmuted: '已取消免打扰。';
     };
     status: {
       line: '{{title}}（{{id}}）：{{state}}';
@@ -442,6 +442,8 @@ export type Resources = {
       };
       latest: '最近：{{tool}} {{input}}';
       reply: 'Claude 最后说：{{reply}}';
+      tasks: '任务清单：完成 {{done}}/{{count}}';
+      tasksNow: '任务清单：完成 {{done}}/{{count}}，正在做：{{now}}';
     };
     logs: {
       status: '（{{status}}）';
@@ -617,10 +619,12 @@ export type Resources = {
       notRestarted: '服务端还没有重启好，请稍后点“连接”。';
       clientNewer: '此客户端较新，请先升级服务端。';
       manualClient: '这个系统上的客户端需要手动升级：请到 GitHub 发布页下载与服务端同一版本的安装包。';
+      githubClient: '可以从 GitHub 发布页下载与服务端同一版本的客户端，校验后自动安装并重新打开。';
       preparing: '服务端正在下载这一版的安装包（{{percent}}%），好了这里会出现升级按钮；也可以直接从 GitHub 发布页下载。';
       refetching: '服务端还没有这一版的安装包，正在重新下载；也可以直接从 GitHub 发布页下载。';
     };
     clientUpgrade: {
+      failed: '客户端升级失败';
       connecting: {
         service: '正在连接服务端…';
         github: '正在连接 GitHub…';
@@ -642,6 +646,7 @@ export type Resources = {
       verifying: '正在校验安装包…';
       closing: '正在关闭其他连接的窗口…';
       installing: '正在安装，完成后客户端会自动打开';
+      preparing: '正在准备安装更新…';
     };
     web: {
       selfSigned: '当前服务使用自签名证书，请确认访问地址可信。建议在桌面端“设置 → 浏览器访问”导入正规证书，或由反向代理提供 HTTPS。';
@@ -682,6 +687,7 @@ export type Resources = {
       githubWorking_other: '从 GitHub 下载并升级到 {{version}}（{{count}} 个会话正在运行）';
       notes: '查看 {{version}} 的更新内容';
       clientAvailable: '客户端可升级到 {{version}}';
+      confirmInstall: '安装 {{version}} 会退出这份应用的所有连接，其他连接上正在运行的任务可能中断；终端里打开的 ccdt 也请先退出。安装后客户端会自动重启。继续升级？';
     };
     reconnect: {
       body: '与服务端的连接断开了，正在重新连接。服务端上的任务照常运行，连上后补上期间的内容。';
@@ -743,6 +749,11 @@ export type Resources = {
       othersOpen: '其他连接的窗口没有退出，请先退出它们再升级。';
       title: '正在升级 CC Desk Tunnel';
       body: '安装完成后会自动重新打开。';
+      macPrepareFailed: '准备 macOS 更新失败（{{reason}}）。当前应用仍可使用，请重试。';
+      macInstallLocation: '应用所在位置无法自动更新。请将应用安装到你有写入权限的“应用程序”目录后重试。';
+      macUpdateBusy: '这份应用已有另一个窗口正在更新，请稍后重试。';
+      macInvalidBundle: '下载的应用版本、芯片架构或签名校验不符，已放弃更新。';
+      macRollback: '升级未完成。请查看下方原因后重试。';
     };
     menu: {
       undo: '撤销';
@@ -906,9 +917,11 @@ export type Resources = {
       cancelled: '已取消。';
       badVersion: '版本号不正确。';
       noManifest: '读取不到 {{version}} 的发布信息（{{reason}}）。\n请检查这台电脑能否访问 github.com，或改从服务端获取安装包。';
+      noManifestMac: '读取不到 {{version}} 的发布信息（{{reason}}）。\n请检查这台电脑能否访问 github.com，或到发布页手动下载安装包。';
       notInManifest: '发布信息里没有这个版本的安装包。';
       otherFile: '发布页的安装包与服务端提供的不是同一个文件，已放弃升级。';
       interrupted: '从 GitHub 下载安装包中断（{{reason}}），已下载 {{received}} / {{size}}。\n请检查网络后重试，或改从服务端获取安装包。';
+      interruptedMac: '从 GitHub 下载安装包中断（{{reason}}），已下载 {{received}} / {{size}}。\n请检查网络后重试，或到发布页手动下载安装包。';
       nothing: '连接没有数据';
       httpFailed: '安装包下载失败（{{status}}）。';
       tooLarge: '安装包比发布信息里的大，已放弃升级。';
@@ -1003,6 +1016,12 @@ export type Resources = {
     close: '关闭文件面板';
     current: '当前位置';
     up: '上一级';
+    folders: {
+      work: '会话在服务端的工作目录';
+      records: 'Claude 在服务端记下的：记忆、对话记录';
+      noRecords: 'Claude 还没为这个会话记下东西';
+      none: '这个文件夹不存在';
+    };
     landlock: {
       detail: '内核不支持 Landlock：登录凭据、setup token 等可被读取和修改';
       title: '敏感文件未受保护';
@@ -1180,6 +1199,31 @@ export type Resources = {
         thisBrowser: '这个浏览器';
         phoneNote: '看进度、审批、追加指示';
       };
+      tasks: {
+        read: '读现有代码';
+        change: '加上按月汇总';
+        changing: '正在加上按月汇总';
+        check: '跑一遍验证';
+      };
+      sync: {
+        computer: '你电脑上的项目';
+        copy: '同步';
+        server: '服务端';
+        reads: 'Claude Code 读这一份';
+      };
+      folders: {
+        work: '工作目录';
+        records: '记忆与对话记录';
+      };
+      notify: {
+        waiting: '会话甲 · 等待审批';
+        here: '系统通知';
+        phone: '推送到手机';
+        muted: '会话乙 · 免打扰';
+        nothing: '都不提醒';
+        viewed: '正在看的会话';
+        seen: '不重复提醒';
+      };
     };
     articles: {
       'how-it-works': {
@@ -1198,7 +1242,11 @@ export type Resources = {
           };
           note1: {
             title: '偶尔会把文件建在服务器上';
-            text: '步骤里的路径以 `/data/state/native/` 开头时，Claude 是在服务器上操作的。告诉它“改在我的电脑上做”即可。';
+            text: '项目在你电脑上，步骤里的路径却以 `/data/state/native/` 开头时，Claude 是在服务器上操作了。告诉它“改在我的电脑上做”即可。';
+          };
+          tip2: {
+            title: '服务器本身也能用';
+            text: '服务器的环境同样可以利用：在浏览器、手机上新建的普通会话就在服务器上运行，Claude 也会在这里暂放文件、先做准备。只是项目在你电脑上时，修改最终要落到那台电脑上，留在服务器上不算完成。';
           };
         };
       };
@@ -1269,9 +1317,13 @@ export type Resources = {
             title: '右键会话';
             text: '置顶、重命名、导出 Markdown、用 `ccdt` 打开，都在会话的右键菜单（或 ⋯）里。';
           };
+          export: '导出 Markdown';
+          p1: '会话右键（或 ⋯）→“导出 Markdown”。可以只要问答，或加上中途插话、全部步骤（思考与工具调用）；也可以只要最近几轮。超出已加载的部分时另外读取更早的历史，不会加载进对话。';
+          actions1: readonly ['导出当前会话'];
         };
         news: {
           list2: '项目由服务端保存，各端看到同一份';
+          p1: '导出 Markdown 可选内容和范围';
         };
       };
       conversation: {
@@ -1291,7 +1343,21 @@ export type Resources = {
             title: '状态点停下、写着多久没有输出';
             text: '只说明这段时间没有新消息传来，不代表出了问题；跑长命令时常这样。';
           };
+          tasks: '任务清单';
+          p2: '较长的工作，Claude 会先列出步骤，做完一步勾一步。没做完时清单显示在输入框上方，点标题可以折叠；`ccdt status` 和 ACP 编辑器里也看得到进度。较新的模型本来不列清单，本服务替它打开了；不需要时在 CLI 设置里关掉“任务清单”。';
+          prompts1: {
+            title: '试试这样说';
+            items: readonly [
+              {
+                text: '分几步给这个项目加一个小功能：先读代码，再改，最后跑一遍验证，用任务清单记着进度';
+              },
+            ];
+          };
+          actions1: readonly ['打开 CLI 设置'];
           keys: '快捷键';
+        };
+        news: {
+          p2: '任务清单显示在输入框上方';
         };
       };
       approval: {
@@ -1301,6 +1367,7 @@ export type Resources = {
         blocks: {
           list1: readonly [
             '**大多数时候用自动审批**（默认）：由 Claude Code 自己判断风险，只在必要时问你。',
+            '**自动审批知道项目在哪**：会话所在电脑的项目目录，照本地项目的规矩，改文件、构建、测试、提交都不用问；改项目以外的东西，要你说过才放行，在消息里说一句就行。这是逐条判断，不是隔离。',
             '**无人值守时用自动审批**：别的模式会停在审批处一直等人。自动审批偶尔也会问，搭配[“不等审批，直接拒绝”](#unattended#deny)就不会停。',
             '**切换**：点输入框左下角，或按 [[cycleMode]] 轮换。',
             '**要问你时**，对话里出现审批卡片，写着要做什么、在哪台电脑上做。手机和浏览器里也能批准。',
@@ -1308,8 +1375,9 @@ export type Resources = {
           approval: '审批卡片：允许一次，或拒绝并说明原因。';
           note1: {
             title: '“Claude Code 安全拦截”在任何模式下都会问';
-            text: '有些操作，Claude Code 自己的安全检查一定会请你确认，自动审批、绕过权限也一样。这类卡片上标着“Claude Code 安全拦截”。';
+            text: '有些操作，Claude Code 自己的安全检查一定会请你确认，自动审批、绕过权限也一样，比如删掉整个盘、主目录或项目目录。发到你电脑上的命令它看不到，服务端按它的同一份清单替它查。这类卡片上标着“Claude Code 安全拦截”。自动审批和绕过权限下，2 分钟没人回答就自动拒绝，Claude 跳过这步接着做；点“继续等”可停下倒计时。连着 3 次没人回答，后面的直接拒绝，你发条消息就恢复。';
           };
+          safety: '到别的电脑上删主目录：标着安全拦截，倒计时结束前可以允许、拒绝或继续等。';
           warn1: {
             title: '绕过权限';
             text: '除了安全拦截，什么都不问，包括删除文件和在你的电脑上执行任意命令。默认不出现，要先在[常规](settings:general)里允许；只建议在测试机或虚拟机上用。';
@@ -1339,6 +1407,7 @@ export type Resources = {
           list1: readonly ['给 Claude 文件不用经过面板：拖进输入框即可。'];
           list2: readonly [
             '服务端上以编号命名的文件夹是会话的工作目录，旁边标出它属于哪个项目或会话。',
+            '在服务端时，路径栏右端的两个按钮分别打开会话的工作目录，和 Claude 为它记下的记忆、对话记录。',
           ];
           prompts1: {
             title: '也可以直接让 Claude 搬';
@@ -1350,7 +1419,7 @@ export type Resources = {
           };
         };
         news: {
-          list2: '文件面板标出服务端工作目录属于哪个会话';
+          list2: '一键打开服务端会话的工作目录和记录';
         };
       };
       schedules: {
@@ -1476,7 +1545,7 @@ export type Resources = {
           ];
           code1: {
             label: 'Linux、macOS 安装';
-            text: 'curl -fsSL https://raw.githubusercontent.com/sun168567/cc-desk-tunnel/main/deploy/install-ccdt.sh | sh';
+            text: 'curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh';
           };
           code2: {
             label: '放到后台运行';
@@ -1518,7 +1587,7 @@ export type Resources = {
             },
           ];
           list1: readonly [
-            '浏览器本身不执行命令：它操作在线电脑上的会话，或新建在服务端执行的普通会话，Claude 在这类会话里同样能按名字操作在线的电脑。',
+            '浏览器本身不执行命令：它操作在线电脑上的会话、在在线电脑已有的项目里新建会话，或新建在服务端执行的普通会话，Claude 在普通会话里同样能按名字操作在线的电脑。',
             '不用时保持关闭。',
           ];
         };
@@ -1591,7 +1660,7 @@ export type Resources = {
           table1: {
             head: readonly ['跟进', '作用'];
             rows: readonly [
-              readonly ['`ccdt status <会话>`', '在做什么、在等什么'],
+              readonly ['`ccdt status <会话>`', '在做什么、在等什么、任务清单做到哪'],
               readonly ['`ccdt tell <会话> "…"`', '中途追加指示'],
               readonly ['`ccdt wait <会话>`', '等到这一轮结束'],
               readonly ['`ccdt approve` · `deny`', 'Claude 要批准时（退出码 2），由调用方回答'],
@@ -1619,6 +1688,7 @@ export type Resources = {
           list1: readonly [
             '会话建在编辑器打开的文件夹对应的项目里，这里同样看得到。',
             '审批变成编辑器里的权限请求；模型、推理强度和审批模式在编辑器里直接选。',
+            'Claude 的任务清单作为 ACP 的计划（plan）交给编辑器，编辑器支持就会显示。',
             'ACP 没有“提问”：Claude 的问题作为回复显示，下一条消息就是回答。',
             '不能往进行中的一轮追加内容，要纠偏就取消后重发。',
           ];
@@ -1635,7 +1705,7 @@ export type Resources = {
         blocks: {
           list1: readonly [
             '**5 小时额度紧张时用 `ccdt`**：图形客户端经官方 Agent SDK 运行。据社区实测，同样的用量，计入 5 小时额度的比例约为交互式 CLI 的两倍；每周额度不受影响。见 [ccdt 的推荐用法](#ccdt)。',
-            '**输入框旁显示额度**：在[外观](settings:appearance)里打开。',
+            '**输入框旁显示额度**：在[外观](settings:appearance)里打开。显示 5 小时和整个账号的每周用量；当前模型另有每周限额且用得更多时（如 Max 的 Fable），改显示那一项并标出模型。',
             '**快速模式不走套餐额度**：订阅账号开了它，直接从额外用量扣费，见[快速模式](#model-settings#fast)。',
             '**调用日志**：每次请求的模型、Token 和等价费用；金额按 API 价格估算，不是账单。',
             '**额度是空的**：它来自 Claude Code 的一次运行，发一条消息，或在账号页里刷新。',
@@ -1686,6 +1756,10 @@ export type Resources = {
             title: '找设置';
             text: '设置页左上角的搜索框按功能找，比如“托盘”“额度”“压缩”。难懂的设置旁有 ?，点开就是讲它的那一段。';
           };
+          tip2: {
+            title: '界面语言';
+            text: '默认跟随系统，可在[外观](settings:appearance)里改为中文或 English；`ccdt` 用 `ccdt config ccdt.language`。Claude 用什么语言回复，另在[记忆与说明](#memory#habits)里设。';
+          };
           scopes: '设置分三组';
           table2: {
             head: readonly ['分组', '改了影响谁'];
@@ -1713,6 +1787,9 @@ export type Resources = {
             ];
           };
           actions1: readonly ['打开 CLI 设置'];
+        };
+        news: {
+          tip2: '界面有了英文，默认跟随系统';
         };
       };
       context: {
@@ -1885,13 +1962,20 @@ export type Resources = {
               ],
               readonly [
                 '**项目里的 `CLAUDE.md`、`AGENTS.md`**',
-                '在你电脑的项目文件夹里。Claude Code 在服务器上，**不会自动读**',
+                '在你电脑的项目文件夹里。Claude Code 在服务器上，**不会自动读**；[同步](#memory#project)到服务端后就会读',
               ],
               readonly ['**自动记忆**', 'Claude 自己记的笔记，在服务器上按项目保存'],
             ];
           };
           project: '让 Claude 读你项目里的说明';
-          p1: '省事的做法是在全局说明里写一句，以后每个会话都会照做：';
+          p0: '两种办法。一是同步到服务端：Claude Code 读服务端那一份，下一条消息起生效。';
+          list0: readonly [
+            '在会话的右键菜单（或 ⋯）、侧栏的项目菜单、输入框的 `/`，或[全局说明](settings:instructions)里，选“同步项目说明与技能”。',
+            '同步 `CLAUDE.md`、`CLAUDE.local.md` 和 `.claude/` 下的 rules、skills、commands、agents。项目设置和 MCP 不同步，它们会在服务器上运行。',
+            '先对比两边：新文件直接复制；内容不同的可以覆盖，或复制一段提示词让 Claude 对比后合并。也能从服务端同步回电脑。',
+          ];
+          actions0: readonly ['同步当前会话的项目'];
+          p1: '二是让每个会话自己去读，在全局说明里写一句：';
           code1: {
             label: '写进全局说明';
             text: '进入一个项目后，先读项目根目录的 CLAUDE.md 或 AGENTS.md（如果有），按其中的约定工作。';
@@ -1914,6 +1998,9 @@ export type Resources = {
             '**内置的提交与 PR 流程说明**：官方附带的提交、开 PR 的做法和仓库状态。有自己的规范时关掉它，把规范写进全局说明。',
           ];
           actions1: readonly ['打开全局说明', '打开 CLI 设置'];
+        };
+        news: {
+          p0: '把项目的说明与技能同步到服务端';
         };
       };
       execution: {
@@ -1971,18 +2058,136 @@ export type Resources = {
           actions1: readonly ['打开 CLI 设置'];
         };
       };
+      plugins: {
+        title: '插件';
+        lead: '事件发生时，服务端运行插件的命令：把审批、提问、任务完成推送到手机，或接到你自己的系统。';
+        words: '插件 通知 推送 hooks 钩子 事件 ntfy Telegram 钉钉 飞书 企业微信 webhook';
+        blocks: {
+          p1: '插件是服务端数据目录里 `plugins` 文件夹下的一个文件夹，写法照 Claude Code 的插件。放进去片刻后生效，不用重启。';
+          prompts1: {
+            items: readonly [
+              {
+                text: '写个插件：等我审批、或一轮结束时，推送到我的 Telegram';
+                note: 'Claude 照“开发插件”写好放进服务端，你在设置里填上机器人 token 就能用。';
+              },
+              {
+                text: '看看插件的日志，最近的推送为什么没发出去';
+              },
+            ];
+          };
+          steps1: readonly [
+            {
+              title: '装上';
+              text: '让 Claude 写，或把做好的插件文件夹放进服务端数据目录的 `plugins`（Docker 部署在容器里是 `/data/state/plugins`）。';
+            },
+            {
+              title: '设置';
+              text: '在“设置 → 插件”里展开它，填好要填的项，比如推送地址或令牌。';
+              action: '插件设置';
+            },
+            {
+              title: '试跑';
+              text: '在“事件”里点“试跑”，用示例事件运行一次，结果在下面的日志里。不想推的事件可以关掉。';
+            },
+          ];
+          events: '插件能响应的事件';
+          table1: {
+            head: readonly ['事件', '何时'];
+            rows: readonly [
+              readonly ['`ApprovalRequested`', '等待审批，包括批准计划'],
+              readonly ['`QuestionAsked`', 'Claude 提问，等你回答'],
+              readonly ['`TerminalWaiting`', '`ccdt` 终端里等你确认'],
+              readonly ['`WaitResolved`', '上面三种等待已有人处理，或运行已结束'],
+              readonly ['`BackgroundOnly`', '这一轮回答完了，只剩后台任务'],
+              readonly ['`RunError`', '运行出错'],
+              readonly ['`RunEnded`', '一轮结束：完成、失败或已停止'],
+              readonly ['`DeviceOnline` · `DeviceOffline`', '一台电脑上线、下线'],
+            ];
+          };
+          warn1: {
+            title: '只装信得过的插件';
+            text: '插件的命令和 Claude 受同样的限制：服务器支持时读不到服务凭据，但能经在线的电脑执行命令。自己写的、让 Claude 写的、或来源可信的才装。';
+          };
+        };
+      };
+      'plugin-dev': {
+        title: '开发插件';
+        lead: '照 Claude Code 插件的写法：一个文件夹、一份 hooks.json，设置项写在 plugin.json 里。';
+        words: '开发插件 hooks.json plugin.json userConfig matcher CLAUDE_PLUGIN_ROOT CLAUDE_PLUGIN_DATA CLAUDE_PLUGIN_OPTION 环境变量 规范';
+        blocks: {
+          p1: '插件是服务端 `plugins` 文件夹下的一个文件夹，文件夹名就是它的 id（小写字母、数字、`.`、`_`、`-`）。改动片刻后生效。';
+          code1: {
+            label: '目录';
+            text: '<id>/\n├── .claude-plugin/plugin.json   名字、版本、设置项（可以没有）\n├── hooks/hooks.json             哪个事件运行哪个命令\n└── notify.mjs                   插件自己的程序';
+          };
+          hooks: 'hooks.json';
+          code2: {
+            label: '一轮完成或失败时运行自己的脚本';
+            text: '{\n  "hooks": {\n    "RunEnded": [\n      {\n        "matcher": "completed|failed",\n        "hooks": [\n          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/notify.mjs"], "timeout": 20 }\n        ]\n      }\n    ]\n  }\n}';
+          };
+          list1: readonly [
+            '`type` 只支持 `command`。有 `args` 时直接启动 `command`，没有时交给 shell。',
+            '`matcher` 写法同 Claude Code：省略或 `*` 匹配全部，`a|b` 是几个名字，其他是正则。对照的字段见下面的表。',
+            '`timeout` 是秒数，默认 60，最长 600，到时连同它启动的进程结束。同时最多运行 8 个命令。',
+            '事件是标准输入上的一个 JSON。环境变量 `CLAUDE_PLUGIN_ROOT` 是插件目录，`CLAUDE_PLUGIN_DATA` 是它存状态的目录，每个设置项是 `CLAUDE_PLUGIN_OPTION_<键名大写>`。`args` 里可以写 `${CLAUDE_PLUGIN_ROOT}`、`${user_config.键名}`。',
+            '命令的输出记进日志，原样出现的密钥换成 `***`。',
+          ];
+          settings: '设置项';
+          code3: {
+            label: '.claude-plugin/plugin.json';
+            text: '{\n  "name": "notify",\n  "displayName": "Telegram",\n  "version": "1.0.0",\n  "userConfig": {\n    "token": { "type": "string", "title": "Bot token", "sensitive": true, "required": true },\n    "done": { "type": "boolean", "title": "Turn ended", "default": true }\n  }\n}';
+          };
+          list2: readonly [
+            '`type` 是 `string`、`number` 或 `boolean`；`title` 必填，可有 `description`、`required`、`default`；文字可有 `options`（下拉选择），数字可有 `min`、`max`。',
+            '`sensitive` 的值存进去就读不回，只交给命令。必填项没有值时插件不运行。',
+            '设置页照这些声明画表单，插件的代码不参与画界面。',
+          ];
+          fields: '事件里有什么';
+          table1: {
+            head: readonly ['事件', '其他字段（括号里是 matcher 对照的）'];
+            rows: readonly [
+              readonly ['`ApprovalRequested`', '`wait_id`、`tool_name`（`tool_name`）'],
+              readonly ['`QuestionAsked`', '`wait_id`、`tool_name`'],
+              readonly ['`TerminalWaiting`', '`wait_id`'],
+              readonly [
+                '`WaitResolved`',
+                '`wait_id`、`waiting`、`tool_name`、`allowed`（`waiting`）',
+              ],
+              readonly ['`RunError`', '`code`、`message`（`code`）'],
+              readonly [
+                '`RunEnded`',
+                '`status`：`completed`、`failed`、`cancelled`；`reason`、`duration_ms`、`error`（`status`）',
+              ],
+              readonly ['`DeviceOnline` · `DeviceOffline`', '`device`'],
+            ];
+          };
+          list3: readonly [
+            '每个事件都有 `version`、`hook_event_name`、`timestamp`；会话的事件还有 `session_id`、`session_title`、`project_path`、`run_id`、`device`（`id`、`name`、`platform`）、`model`、`permission_mode`、`context`、`quota`。没有值的字段不出现。',
+            '事件里没有对话内容和工具的输入输出。`reason` 和 `message` 是给人看的文字，不要按它判断。',
+            '规范只增不改：以后加事件、加字段，已有的插件照常能用；不认识的事件和字段忽略。',
+          ];
+        };
+      };
       background: {
         title: '后台、通知与断线';
-        lead: '关掉窗口不会断开；任务完成或要你处理时会通知你。';
-        words: '托盘 后台 通知 断线 重连 睡眠 多个服务端 窗口';
+        lead: '关掉窗口不会断开；任务完成或要你处理时会通知你，也能推送到手机。';
+        words: '托盘 后台 通知 断线 重连 睡眠 多个服务端 窗口 推送 手机 免打扰 静音';
         blocks: {
           list1: readonly [
             '**关窗口只是收到托盘**：连接和任务照常进行，托盘图标右键“退出”才断开。连接期间电脑不会自动睡眠。',
-            '**通知**：窗口不在前台时，完成、失败、等待审批、Claude 提问都会通知，每一类可以单独关掉。',
+            '**通知**：窗口不在前台时，完成、失败、等待审批、Claude 提问都会通知，每一类可以单独关掉。正在看的会话不重复提醒。',
             '**断网不用管**：客户端自己重连，任务在服务端继续。电脑离线超过 5 分钟任务才停下，回来点“继续”。',
             '**多个服务端**：每个服务端一个窗口，凭据、草稿和定时任务各自保存。',
           ];
-          actions1: readonly ['通知设置'];
+          actions1: readonly ['通知设置', '插件设置'];
+          push: '推送到手机';
+          p1: '不在电脑前时，用[插件](#plugins)把审批、提问、完成推送到手机。插件在服务端运行，所有设备共用；你正在电脑前看着的会话不推送。每个插件推哪些事，可在它的设置里逐个关掉。';
+          mute: '免打扰';
+          list2: readonly [
+            '**哪个会话吵就免打扰它**：在会话菜单、“文件”菜单或通知列表里点“免打扰”。所有窗口都不再提醒，插件也不推送，审批和提问也一样。',
+            '**侧栏标出**：免打扰的会话名字旁有个划掉的铃铛；“设置 → 通知”里列出全部，可以一键取消。',
+            '**ccdt 也能设**：`ccdt mute <会话>`、`ccdt unmute <会话>`，派发出去的会话不想打扰人时用。',
+          ];
         };
       };
       upgrade: {
@@ -2002,7 +2207,7 @@ export type Resources = {
             },
             {
               title: '再升级客户端';
-              text: 'Windows 在客户端里下载安装，服务端还没备好安装包时可改从 GitHub 下载；macOS、Linux 重新下载安装。';
+              text: 'Windows 在客户端里下载安装，服务端还没备好安装包时可改从 GitHub 下载；macOS 在“更新”菜单或登录页从 GitHub 下载同一版本，装好后自动重新打开；Linux 重新下载安装。';
             },
           ];
           list1: readonly ['自带的 `ccdt` 随图形客户端升级；单独安装的运行 `ccdt upgrade`。'];
@@ -2015,7 +2220,8 @@ export type Resources = {
         blocks: {
           list1: readonly [
             '**服务凭据等于完全控制权**：不要截图、不要贴到聊天和 issue 里。泄漏后在服务器上运行 `sudo cc-desk-tunnel token` 更换。',
-            '**不是沙箱**：Claude 能访问你的用户在那台电脑上能访问的一切，也能连到你其他在线的电脑。',
+            '**不是沙箱**：Claude 能访问你的用户在那台电脑上能访问的一切，也能连到你其他在线的电脑。自动审批只放行项目内的操作和你要求过的事，但它是逐条判断，可能误判。',
+            '**服务端的秘密**：服务器内核支持 Landlock 时，Claude 和插件读不到服务凭据，改不了服务程序，冒充不了你的客户端。',
             '**数据会离开本机**：读到的文件片段和命令输出，经服务器发往模型服务。',
             '**浏览器访问**不用时关掉，开启时用两步验证。',
           ];
@@ -2107,7 +2313,7 @@ export type Resources = {
             {
               q: 'Claude 把文件建在了服务器上？';
               a: readonly [
-                '步骤里的路径以 `/data/state/native/` 开头时是这样。告诉它“改在我的电脑上做”。',
+                '项目在你电脑上，步骤里的路径却以 `/data/state/native/` 开头时是这样。告诉它“改在我的电脑上做”。',
               ];
             },
             {
@@ -2117,7 +2323,7 @@ export type Resources = {
             {
               q: '两个窗口同时在一个文件夹里改东西？';
               a: readonly [
-                '两个连接的会话同时在同一个文件夹里运行时会提示，两边的改动可能互相覆盖。',
+                '两个连接的会话同时在同一个文件夹里运行时会提示，两边的改动可能互相覆盖。提示可以关掉；之后只有又一个会话也在这里运行时才会再提示。',
               ];
             },
           ];
@@ -2133,6 +2339,12 @@ export type Resources = {
       keys: '快捷键可在“设置 → 快捷键”里查看和修改；在输入框里输入 / 打开命令菜单。';
       desktopOnly: '只在桌面客户端里有，浏览器里没有。';
       related: '相关文章';
+      newsCovered: '帮助里讲到的地方';
+      changelog: '各版本的变化见[变更记录](changelog.md)。';
+    };
+    unable: {
+      sync: '先选中你电脑上某个项目里的会话；只在桌面客户端里能用';
+      session: '先选中一个会话';
     };
   };
   nav: {
@@ -2219,6 +2431,7 @@ export type Resources = {
       disconnected: '连接中断';
       scheduleNotSent: '定时任务未发出';
       scheduleOutcome: '{{name}}：{{text}}';
+      mute: '此会话免打扰';
     };
     bar: {
       account: '账号 · {{name}}';
@@ -2243,6 +2456,7 @@ export type Resources = {
       signedOut: '未登录';
       accountUnnamed: '账号';
       simulation: '离线模拟';
+      mute: '免打扰此会话';
     };
     sessionActionsOf: '会话操作 · {{title}}';
     quota: {
@@ -2252,6 +2466,9 @@ export type Resources = {
     title: {
       usage: '订阅用量';
     };
+    mute: '免打扰';
+    unmute: '取消免打扰';
+    muted: '已设免打扰';
   };
   schedules: {
     file: {
@@ -2572,6 +2789,23 @@ export type Resources = {
       sessionLimit: '登录会话数量已达上限，请先撤销不用的会话。';
       loginUnavailable: '登录暂时不可用。';
     };
+    plugins: {
+      unknown: '没有这个插件，可能刚被移走。';
+      broken: '{{file}} 有误：{{reason}}';
+      unset: '要先设置：{{titles, quoted}}';
+      noEvent: '没有这个事件。';
+      noCommands: '这个插件没有响应这个事件的命令。';
+      option: {
+        unknown: '这个插件没有设置项 {{key}}。';
+        string: '“{{title}}”应是文字。';
+        number: '“{{title}}”应是数字。';
+        boolean: '“{{title}}”应是开或关。';
+        choice: '“{{title}}”只能选列出的值。';
+        choiceOfString: '“{{title}}”不是文字，不能列出可选的值。';
+        min: '“{{title}}”不能小于 {{min, number}}。';
+        max: '“{{title}}”不能大于 {{max, number}}。';
+      };
+    };
     certificate: {
       noDomain: '请先填写访问域名。';
       tooLong: '证书链或私钥过长。';
@@ -2674,6 +2908,7 @@ export type Resources = {
       completed: '已完成';
       cancelled: '已取消';
       denied: '已拒绝';
+      expired: '超时已拒绝';
       failed: '失败';
       unknown: '结果未知';
     };
@@ -2815,6 +3050,9 @@ export type Resources = {
       evenBypassing: '绕过时也提醒';
       deny: '拒绝';
       allow: '允许';
+      countdown: '{{time}} 后自动拒绝';
+      hold: '继续等';
+      holdHint: '停止倒计时，等你来决定';
     };
     message: {
       terminalHint: '在终端里问的，随终端的进展记入这个会话';
@@ -2848,6 +3086,10 @@ export type Resources = {
     };
     toEnd: '回到底部';
     textMenu: '对话文字操作';
+    tasks: {
+      label: '任务清单';
+      progress: '任务 {{done}}/{{count}}';
+    };
     composer: {
       message: '消息';
       remove: '移除';
@@ -2866,6 +3108,8 @@ export type Resources = {
       send: '发送消息';
       contextUsed: '已使用 {{percent}}%';
       tooLong: '消息超过 {{limit}} 字，删减后再发送';
+      sync: '同步项目说明与技能';
+      syncDetail: '让服务器上的 Claude Code 读到项目的 CLAUDE.md、skills';
     };
     picture: {
       title: '图片';
@@ -2939,6 +3183,29 @@ export type Resources = {
       you: '你';
       untitled: '会话';
     };
+    exportDialog: {
+      title: '导出 Markdown';
+      content: '内容';
+      answers: {
+        label: '只有问答';
+        detail: '你的问题和 Claude 的最终回答';
+      };
+      said: {
+        label: '问答和中途插话';
+        detail: '再加上 Claude 工作时你插进去的话';
+      };
+      all: {
+        label: '全部步骤';
+        detail: '再加上思考、工具调用及其输入输出';
+      };
+      range: '范围';
+      every: '全部';
+      recent: '最近';
+      turns: '轮数';
+      turnsUnit: '轮';
+      save: '导出';
+      reading: '正在读取…';
+    };
     simulation: {
       scenario: '场景';
       label: '模拟场景';
@@ -3004,6 +3271,7 @@ export type Resources = {
     };
     elsewhere: {
       beside: '连接{{names, series}}里也有会话在这个文件夹运行，两边同时改动文件可能互相覆盖。';
+      close: '关闭提醒';
       remote: '这个会话在设备“{{device}}”上，项目目录是 <code>{{path}}</code>。在这里的对话、审批和停止都作用于那台电脑，命令也在那里执行。';
       offline: '这个会话在设备“{{device}}”上，项目目录是 <code>{{path}}</code>。那台电脑不在线，这里只能查看，它上线后可以直接操作。';
       notConnected: '设备“{{device}}”未连接，当前只能查看会话。';
@@ -3033,8 +3301,31 @@ export type Resources = {
       ccdt: '用 ccdt 打开';
       refresh: '刷新状态';
       delete: '删除';
+      sync: '同步项目说明与技能…';
     };
     closeError: '关闭错误提示';
+    sync: {
+      title: '同步“{{name}}”的说明与技能';
+      intro: '同步 CLAUDE.md、CLAUDE.local.md 和 .claude/ 下的 rules、skills、commands、agents。服务器上的 Claude Code 只读服务端这一份，下一条消息起生效。项目设置和 MCP 不同步，它们会在服务器上运行。';
+      direction: '方向';
+      up: '电脑 → 服务端';
+      down: '服务端 → 电脑';
+      server: '服务端 · {{path}}';
+      comparing: '正在比较…';
+      none: '项目里没有这些文件';
+      added_other: '新文件 {{count}} 个';
+      differ_other: '内容不同 {{count}} 个';
+      same_other: '已相同 {{count}} 个';
+      more_other: '等 {{count}} 个';
+      replace_other: '也覆盖内容不同的 {{count}} 个';
+      merge: '复制合并提示词';
+      copied: '已复制。粘贴到这个项目的会话里发给 Claude，它会对比两边并合并。';
+      mergePrompt: '这个项目的说明和技能在电脑和服务端各有一份，下面这些文件两边内容不同：\n{{files}}\n\n电脑上：{{computer}}\n服务端：{{server}}\n\n请逐个对比两边的内容，合并成一份，写回两处。服务端那份是 Claude Code 加载的。';
+      run_other: '同步 {{count}} 个文件';
+      copying: '正在同步…';
+      done_other: '已同步 {{count}} 个文件，下一条消息起生效。';
+      separator: '、';
+    };
   };
   settings: {
     wait: {
@@ -3163,6 +3454,10 @@ export type Resources = {
         title: '工具搜索';
         detail: '工具说明用到时再查，接了 MCP 时省上下文';
       };
+      todoTools: {
+        title: '任务清单';
+        detail: '多步工作时 Claude 列出步骤，显示在输入框上方';
+      };
       enableArtifact: {
         title: 'Artifact 网页';
         detail: 'Claude 可以把文档、图表发布成 claude.ai 上的网页';
@@ -3228,6 +3523,7 @@ export type Resources = {
       sameVersion: '客户端与服务端需要同一版本';
       updatesFromService: '服务端跟随发布页；客户端的安装包由所连接的服务端提供，也可以在登录页改从 GitHub 发布页下载，校验后覆盖升级';
       updatesManual: '服务端跟随发布页；这个系统上的客户端要手动升级：下载与服务端同一版本的安装包，装好替换旧版';
+      updatesFromGithub: '服务端跟随发布页；客户端从 GitHub 发布页下载与服务端同一版本的安装包，校验后替换应用并重新打开，在工作台的“更新”菜单和登录页都可以发起';
       releases: '打开发布页';
       noUpdates: '没有可用的更新操作';
       troubleshoot: '排查';
@@ -3253,7 +3549,7 @@ export type Resources = {
       };
       notifications: {
         name: '通知';
-        words: '提醒 完成 失败 审批 提问 定时任务 连接 提示音';
+        words: '提醒 完成 失败 审批 提问 定时任务 连接 提示音 免打扰 推送 插件 手机';
       };
       shortcuts: {
         name: '快捷键';
@@ -3270,6 +3566,10 @@ export type Resources = {
       web: {
         name: '浏览器访问';
         words: 'Web 网页 证书 域名 两步验证 反向代理 浏览器登录';
+      };
+      plugins: {
+        name: '插件';
+        words: '插件 通知 推送 事件 hooks 钩子';
       };
       account: {
         name: '账号与额度';
@@ -3328,7 +3628,7 @@ export type Resources = {
         detail: '与服务的连接意外断开';
       };
       heading: '通知';
-      intro: '窗口收在托盘或不在前台时，用系统通知提醒需要你知道的事；点通知回到对应的会话。正在看的会话不会重复提醒。';
+      intro: '窗口不在前台时，用系统通知提醒需要你知道的事，点通知回到对应会话；插件还能推送到手机。正在看的会话两边都不提醒。';
       enabled: '开启通知';
       enabledDetail: '关闭后既不弹出系统通知，也不记入通知列表';
       sound: '提示音';
@@ -3337,6 +3637,21 @@ export type Resources = {
       testTitle: '测试通知';
       testBody: '通知工作正常。';
       test: '发送一条测试通知';
+      here: '本机提醒';
+      push: {
+        heading: '推送到手机等设备';
+        intro: '由服务端的插件推送，所有设备共用。';
+        none: '还没有推送插件。插件能把审批、提问和完成推送到手机。';
+        manage: '管理插件';
+        events: '推送：{{events}}';
+        noEvents: '事件都已关闭';
+      };
+      muted: {
+        heading: '免打扰的会话';
+        intro: '这些会话在所有设备上都不提醒、不推送。';
+        none: '没有。可在会话菜单里设为免打扰。';
+        unmute: '取消免打扰';
+      };
     };
     simulation: {
       cli: '离线模拟没有 Claude Code 设置；连接远程代理后在这里修改。';
@@ -3463,6 +3778,11 @@ export type Resources = {
       intro: '云端 Claude Code 的用户级 CLAUDE.md，这个服务上的每个会话都会读取，下一次运行起生效。用户级不读 AGENTS.md；你电脑上项目里的 CLAUDE.md、AGENTS.md 也不会自动读取，需要时让 Claude 去读。';
       placeholder: '例如：回复用中文；提交信息用中文。';
       reload: '重新载入';
+      project: {
+        title: '项目的说明与技能';
+        detail: '项目文件夹里的 CLAUDE.md、skills 等在你的电脑上，服务器上的 Claude Code 不会自动加载。同步到服务端后，下一条消息起生效。';
+        run: '同步“{{name}}”…';
+      };
     };
     web: {
       credential: '服务凭据';
@@ -3544,6 +3864,55 @@ export type Resources = {
       lastActive: '最近活动 {{time}}';
       revokeOf: '退出 {{name}}';
       forwardedBy: '最近一次带客户端 IP 的请求来自 {{address}}，它不在上面的列表中。确认这是你的反向代理后再填写，不认识的地址不要加入。';
+    };
+    plugins: {
+      intro: '插件在服务端运行：等待审批、一轮结束、电脑上下线等事件发生时，运行插件的命令，比如把通知推送到手机。';
+      empty: '还没有插件。把插件的文件夹放进服务端数据目录下的 plugins 文件夹，片刻后就出现在这里。';
+      enable: '启用 {{title}}';
+      version: '版本 {{version}}';
+      author: '作者 {{name}}';
+      failed: '最近一次运行没有成功（{{time}}），见下方日志。';
+      show: '展开';
+      hide: '收起';
+      settings: '设置';
+      secretSet: '已设置，留空不变';
+      unset: '未设置';
+      clearValue: '清除';
+      try: {
+        running: '正在运行…';
+        button: '试跑';
+      };
+      log: {
+        heading: '日志';
+        empty: '还没有运行记录。';
+        refresh: '刷新';
+        clear: '清空';
+        trial: '试跑';
+        ms: '{{ms, number}} 毫秒';
+        result: {
+          ok: '成功';
+          failed: '失败';
+          failedCode: '失败，退出码 {{code}}';
+          timeout: '超时';
+          unstarted: '没有启动';
+        };
+      };
+      event: {
+        ApprovalRequested: '等待审批';
+        QuestionAsked: 'Claude 提问';
+        TerminalWaiting: '终端等待确认';
+        WaitResolved: '等待已解除';
+        BackgroundOnly: '只剩后台任务';
+        RunError: '运行出错';
+        RunEnded: '一轮结束';
+        DeviceOnline: '电脑上线';
+        DeviceOffline: '电脑下线';
+      };
+      events: {
+        heading: '事件';
+        intro: '关掉的事件不再运行插件。试跑用示例事件运行一次，和事件真的发生时一样。';
+        on: '{{event}}时运行';
+      };
     };
     proxy: {
       domainFirst: '请先填写访问域名，再生成反代配置。';
@@ -3653,6 +4022,7 @@ export type Messages = {
   'account:quota.window.model': { model: Value };
   'account:quota.short.hour': Record<string, never>;
   'account:quota.short.week': Record<string, never>;
+  'account:quota.short.modelWeek': { model: Value };
   'account:quota.none': Record<string, never>;
   'account:quota.openUsage': Record<string, never>;
   'account:quota.used': Record<string, never>;
@@ -3878,9 +4248,7 @@ export type Messages = {
   'cli:sessions.noneToPick': Record<string, never>;
   'cli:sessions.pick': Record<string, never>;
   'cli:sessions.pickHere': { here: Value };
-  'cli:usage.window.five_hour': Record<string, never>;
-  'cli:usage.window.seven_day': Record<string, never>;
-  'cli:usage.window.seven_day_opus': Record<string, never>;
+  'cli:sessions.muted': Record<string, never>;
   'cli:usage.line': { count: number; name: Value; used: Value; cost: Value };
   'cli:usage.lineReset': { count: number; name: Value; used: Value; reset: Value; cost: Value };
   'cli:usage.none': Record<string, never>;
@@ -3904,6 +4272,7 @@ export type Messages = {
   'cli:next.approval': { tool: Value; input: Value };
   'cli:next.approvalSafety': { tool: Value; input: Value };
   'cli:next.reason': { reason: Value };
+  'cli:next.deadline': { seconds: Value };
   'cli:next.approvePlan': { id: Value };
   'cli:next.approveTool': { id: Value };
   'cli:next.afterReplyOrWindow': Record<string, never>;
@@ -3937,6 +4306,8 @@ export type Messages = {
   'cli:task.badMode': Record<string, never>;
   'cli:task.approvalNotAsking': { id: Value };
   'cli:task.answerCount': { count: number };
+  'cli:task.muted': Record<string, never>;
+  'cli:task.unmuted': Record<string, never>;
   'cli:status.line': { title: Value; id: Value; state: Value };
   'cli:status.state.idle': Record<string, never>;
   'cli:status.state.running': Record<string, never>;
@@ -3946,6 +4317,8 @@ export type Messages = {
   'cli:status.state.terminal': Record<string, never>;
   'cli:status.latest': { tool: Value; input: Value };
   'cli:status.reply': { reply: Value };
+  'cli:status.tasks': { done: Value; count: Value };
+  'cli:status.tasksNow': { done: Value; count: Value; now: Value };
   'cli:logs.status': { status: Value };
   'cli:acp.mode.title': Record<string, never>;
   'cli:acp.mode.auto.name': Record<string, never>;
@@ -4077,8 +4450,10 @@ export type Messages = {
   'connection:upgrade.notRestarted': Record<string, never>;
   'connection:upgrade.clientNewer': Record<string, never>;
   'connection:upgrade.manualClient': Record<string, never>;
+  'connection:upgrade.githubClient': Record<string, never>;
   'connection:upgrade.preparing': { percent: Value };
   'connection:upgrade.refetching': Record<string, never>;
+  'connection:clientUpgrade.failed': Record<string, never>;
   'connection:clientUpgrade.connecting.service': Record<string, never>;
   'connection:clientUpgrade.connecting.github': Record<string, never>;
   'connection:clientUpgrade.connectingWaited.service': { count: number };
@@ -4092,6 +4467,7 @@ export type Messages = {
   'connection:clientUpgrade.verifying': Record<string, never>;
   'connection:clientUpgrade.closing': Record<string, never>;
   'connection:clientUpgrade.installing': Record<string, never>;
+  'connection:clientUpgrade.preparing': Record<string, never>;
   'connection:web.selfSigned': Record<string, never>;
   'connection:web.stateFailed': Record<string, never>;
   'connection:web.ended': Record<string, never>;
@@ -4128,6 +4504,7 @@ export type Messages = {
   'connection:update.githubWorking': { count: number; version: Value };
   'connection:update.notes': { version: Value };
   'connection:update.clientAvailable': { version: Value };
+  'connection:update.confirmInstall': { version: Value };
   'connection:reconnect.body': Record<string, never>;
   'connection:reconnect.bodyWithReason': { reason: Value };
   'connection:reconnect.button': Record<string, never>;
@@ -4173,6 +4550,11 @@ export type Messages = {
   'desktop:upgrade.othersOpen': Record<string, never>;
   'desktop:upgrade.title': Record<string, never>;
   'desktop:upgrade.body': Record<string, never>;
+  'desktop:upgrade.macPrepareFailed': { reason: Value };
+  'desktop:upgrade.macInstallLocation': Record<string, never>;
+  'desktop:upgrade.macUpdateBusy': Record<string, never>;
+  'desktop:upgrade.macInvalidBundle': Record<string, never>;
+  'desktop:upgrade.macRollback': Record<string, never>;
   'desktop:menu.undo': Record<string, never>;
   'desktop:menu.redo': Record<string, never>;
   'desktop:menu.cut': Record<string, never>;
@@ -4290,9 +4672,11 @@ export type Messages = {
   'desktop:download.cancelled': Record<string, never>;
   'desktop:download.badVersion': Record<string, never>;
   'desktop:download.noManifest': { version: Value; reason: Value };
+  'desktop:download.noManifestMac': { version: Value; reason: Value };
   'desktop:download.notInManifest': Record<string, never>;
   'desktop:download.otherFile': Record<string, never>;
   'desktop:download.interrupted': { reason: Value; received: Value; size: Value };
+  'desktop:download.interruptedMac': { reason: Value; received: Value; size: Value };
   'desktop:download.nothing': Record<string, never>;
   'desktop:download.httpFailed': { status: Value };
   'desktop:download.tooLarge': Record<string, never>;
@@ -4368,6 +4752,10 @@ export type Messages = {
   'files:close': Record<string, never>;
   'files:current': Record<string, never>;
   'files:up': Record<string, never>;
+  'files:folders.work': Record<string, never>;
+  'files:folders.records': Record<string, never>;
+  'files:folders.noRecords': Record<string, never>;
+  'files:folders.none': Record<string, never>;
   'files:landlock.detail': Record<string, never>;
   'files:landlock.title': Record<string, never>;
   'files:landlock.dismiss': Record<string, never>;
@@ -4500,6 +4888,23 @@ export type Messages = {
   'help:figures.map.phone': Record<string, never>;
   'help:figures.map.thisBrowser': Record<string, never>;
   'help:figures.map.phoneNote': Record<string, never>;
+  'help:figures.tasks.read': Record<string, never>;
+  'help:figures.tasks.change': Record<string, never>;
+  'help:figures.tasks.changing': Record<string, never>;
+  'help:figures.tasks.check': Record<string, never>;
+  'help:figures.sync.computer': Record<string, never>;
+  'help:figures.sync.copy': Record<string, never>;
+  'help:figures.sync.server': Record<string, never>;
+  'help:figures.sync.reads': Record<string, never>;
+  'help:figures.folders.work': Record<string, never>;
+  'help:figures.folders.records': Record<string, never>;
+  'help:figures.notify.waiting': Record<string, never>;
+  'help:figures.notify.here': Record<string, never>;
+  'help:figures.notify.phone': Record<string, never>;
+  'help:figures.notify.muted': Record<string, never>;
+  'help:figures.notify.nothing': Record<string, never>;
+  'help:figures.notify.viewed': Record<string, never>;
+  'help:figures.notify.seen': Record<string, never>;
   'help:articles.how-it-works.title': Record<string, never>;
   'help:articles.how-it-works.lead': Record<string, never>;
   'help:articles.how-it-works.words': Record<string, never>;
@@ -4510,6 +4915,8 @@ export type Messages = {
   'help:articles.how-it-works.blocks.tip1.text': Record<string, never>;
   'help:articles.how-it-works.blocks.note1.title': Record<string, never>;
   'help:articles.how-it-works.blocks.note1.text': Record<string, never>;
+  'help:articles.how-it-works.blocks.tip2.title': Record<string, never>;
+  'help:articles.how-it-works.blocks.tip2.text': Record<string, never>;
   'help:articles.first-steps.title': Record<string, never>;
   'help:articles.first-steps.lead': Record<string, never>;
   'help:articles.first-steps.words': Record<string, never>;
@@ -4541,7 +4948,11 @@ export type Messages = {
   'help:articles.sessions.blocks.list3.1': Record<string, never>;
   'help:articles.sessions.blocks.tip1.title': Record<string, never>;
   'help:articles.sessions.blocks.tip1.text': Record<string, never>;
+  'help:articles.sessions.blocks.export': Record<string, never>;
+  'help:articles.sessions.blocks.p1': Record<string, never>;
+  'help:articles.sessions.blocks.actions1.0': Record<string, never>;
   'help:articles.sessions.news.list2': Record<string, never>;
+  'help:articles.sessions.news.p1': Record<string, never>;
   'help:articles.conversation.title': Record<string, never>;
   'help:articles.conversation.lead': Record<string, never>;
   'help:articles.conversation.words': Record<string, never>;
@@ -4553,7 +4964,13 @@ export type Messages = {
   'help:articles.conversation.blocks.list1.5': Record<string, never>;
   'help:articles.conversation.blocks.note1.title': Record<string, never>;
   'help:articles.conversation.blocks.note1.text': Record<string, never>;
+  'help:articles.conversation.blocks.tasks': Record<string, never>;
+  'help:articles.conversation.blocks.p2': Record<string, never>;
+  'help:articles.conversation.blocks.prompts1.title': Record<string, never>;
+  'help:articles.conversation.blocks.prompts1.items.0.text': Record<string, never>;
+  'help:articles.conversation.blocks.actions1.0': Record<string, never>;
   'help:articles.conversation.blocks.keys': Record<string, never>;
+  'help:articles.conversation.news.p2': Record<string, never>;
   'help:articles.approval.title': Record<string, never>;
   'help:articles.approval.lead': Record<string, never>;
   'help:articles.approval.words': Record<string, never>;
@@ -4561,9 +4978,11 @@ export type Messages = {
   'help:articles.approval.blocks.list1.1': Record<string, never>;
   'help:articles.approval.blocks.list1.2': Record<string, never>;
   'help:articles.approval.blocks.list1.3': Record<string, never>;
+  'help:articles.approval.blocks.list1.4': Record<string, never>;
   'help:articles.approval.blocks.approval': Record<string, never>;
   'help:articles.approval.blocks.note1.title': Record<string, never>;
   'help:articles.approval.blocks.note1.text': Record<string, never>;
+  'help:articles.approval.blocks.safety': Record<string, never>;
   'help:articles.approval.blocks.warn1.title': Record<string, never>;
   'help:articles.approval.blocks.warn1.text': Record<string, never>;
   'help:articles.files.title': Record<string, never>;
@@ -4578,6 +4997,7 @@ export type Messages = {
   'help:articles.files.blocks.steps1.2.text': Record<string, never>;
   'help:articles.files.blocks.list1.0': Record<string, never>;
   'help:articles.files.blocks.list2.0': Record<string, never>;
+  'help:articles.files.blocks.list2.1': Record<string, never>;
   'help:articles.files.blocks.prompts1.title': Record<string, never>;
   'help:articles.files.blocks.prompts1.items.0.text': Record<string, never>;
   'help:articles.files.news.list2': Record<string, never>;
@@ -4718,6 +5138,7 @@ export type Messages = {
   'help:articles.acp.blocks.list1.1': Record<string, never>;
   'help:articles.acp.blocks.list1.2': Record<string, never>;
   'help:articles.acp.blocks.list1.3': Record<string, never>;
+  'help:articles.acp.blocks.list1.4': Record<string, never>;
   'help:articles.acp.blocks.note1.title': Record<string, never>;
   'help:articles.acp.blocks.note1.text': Record<string, never>;
   'help:articles.quota.title': Record<string, never>;
@@ -4757,6 +5178,8 @@ export type Messages = {
   'help:articles.settings.blocks.table1.rows.5.1': Record<string, never>;
   'help:articles.settings.blocks.tip1.title': Record<string, never>;
   'help:articles.settings.blocks.tip1.text': Record<string, never>;
+  'help:articles.settings.blocks.tip2.title': Record<string, never>;
+  'help:articles.settings.blocks.tip2.text': Record<string, never>;
   'help:articles.settings.blocks.scopes': Record<string, never>;
   'help:articles.settings.blocks.table2.head.0': Record<string, never>;
   'help:articles.settings.blocks.table2.head.1': Record<string, never>;
@@ -4779,6 +5202,7 @@ export type Messages = {
   'help:articles.settings.blocks.table3.rows.3.0': Record<string, never>;
   'help:articles.settings.blocks.table3.rows.3.1': Record<string, never>;
   'help:articles.settings.blocks.actions1.0': Record<string, never>;
+  'help:articles.settings.news.tip2': Record<string, never>;
   'help:articles.context.title': Record<string, never>;
   'help:articles.context.lead': Record<string, never>;
   'help:articles.context.words': Record<string, never>;
@@ -4889,6 +5313,11 @@ export type Messages = {
   'help:articles.memory.blocks.table1.rows.2.0': Record<string, never>;
   'help:articles.memory.blocks.table1.rows.2.1': Record<string, never>;
   'help:articles.memory.blocks.project': Record<string, never>;
+  'help:articles.memory.blocks.p0': Record<string, never>;
+  'help:articles.memory.blocks.list0.0': Record<string, never>;
+  'help:articles.memory.blocks.list0.1': Record<string, never>;
+  'help:articles.memory.blocks.list0.2': Record<string, never>;
+  'help:articles.memory.blocks.actions0.0': Record<string, never>;
   'help:articles.memory.blocks.p1': Record<string, never>;
   'help:articles.memory.blocks.code1.label': Record<string, never>;
   'help:articles.memory.blocks.code1.text': Record<string, never>;
@@ -4905,6 +5334,7 @@ export type Messages = {
   'help:articles.memory.blocks.list2.2': Record<string, never>;
   'help:articles.memory.blocks.actions1.0': Record<string, never>;
   'help:articles.memory.blocks.actions1.1': Record<string, never>;
+  'help:articles.memory.news.p0': Record<string, never>;
   'help:articles.execution.title': Record<string, never>;
   'help:articles.execution.lead': Record<string, never>;
   'help:articles.execution.words': Record<string, never>;
@@ -4940,6 +5370,81 @@ export type Messages = {
   'help:articles.permissions.blocks.note1.title': Record<string, never>;
   'help:articles.permissions.blocks.note1.text': Record<string, never>;
   'help:articles.permissions.blocks.actions1.0': Record<string, never>;
+  'help:articles.plugins.title': Record<string, never>;
+  'help:articles.plugins.lead': Record<string, never>;
+  'help:articles.plugins.words': Record<string, never>;
+  'help:articles.plugins.blocks.p1': Record<string, never>;
+  'help:articles.plugins.blocks.prompts1.items.0.text': Record<string, never>;
+  'help:articles.plugins.blocks.prompts1.items.0.note': Record<string, never>;
+  'help:articles.plugins.blocks.prompts1.items.1.text': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.0.title': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.0.text': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.1.title': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.1.text': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.1.action': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.2.title': Record<string, never>;
+  'help:articles.plugins.blocks.steps1.2.text': Record<string, never>;
+  'help:articles.plugins.blocks.events': Record<string, never>;
+  'help:articles.plugins.blocks.table1.head.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.head.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.0.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.0.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.1.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.1.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.2.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.2.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.3.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.3.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.4.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.4.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.5.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.5.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.6.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.6.1': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.7.0': Record<string, never>;
+  'help:articles.plugins.blocks.table1.rows.7.1': Record<string, never>;
+  'help:articles.plugins.blocks.warn1.title': Record<string, never>;
+  'help:articles.plugins.blocks.warn1.text': Record<string, never>;
+  'help:articles.plugin-dev.title': Record<string, never>;
+  'help:articles.plugin-dev.lead': Record<string, never>;
+  'help:articles.plugin-dev.words': Record<string, never>;
+  'help:articles.plugin-dev.blocks.p1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code1.label': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code1.text': Record<string, never>;
+  'help:articles.plugin-dev.blocks.hooks': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code2.label': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code2.text': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list1.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list1.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list1.2': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list1.3': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list1.4': Record<string, never>;
+  'help:articles.plugin-dev.blocks.settings': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code3.label': Record<string, never>;
+  'help:articles.plugin-dev.blocks.code3.text': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list2.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list2.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list2.2': Record<string, never>;
+  'help:articles.plugin-dev.blocks.fields': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.head.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.head.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.0.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.0.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.1.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.1.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.2.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.2.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.3.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.3.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.4.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.4.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.5.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.5.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.6.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.table1.rows.6.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list3.0': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list3.1': Record<string, never>;
+  'help:articles.plugin-dev.blocks.list3.2': Record<string, never>;
   'help:articles.background.title': Record<string, never>;
   'help:articles.background.lead': Record<string, never>;
   'help:articles.background.words': Record<string, never>;
@@ -4948,6 +5453,13 @@ export type Messages = {
   'help:articles.background.blocks.list1.2': Record<string, never>;
   'help:articles.background.blocks.list1.3': Record<string, never>;
   'help:articles.background.blocks.actions1.0': Record<string, never>;
+  'help:articles.background.blocks.actions1.1': Record<string, never>;
+  'help:articles.background.blocks.push': Record<string, never>;
+  'help:articles.background.blocks.p1': Record<string, never>;
+  'help:articles.background.blocks.mute': Record<string, never>;
+  'help:articles.background.blocks.list2.0': Record<string, never>;
+  'help:articles.background.blocks.list2.1': Record<string, never>;
+  'help:articles.background.blocks.list2.2': Record<string, never>;
   'help:articles.upgrade.title': Record<string, never>;
   'help:articles.upgrade.lead': Record<string, never>;
   'help:articles.upgrade.words': Record<string, never>;
@@ -4966,6 +5478,7 @@ export type Messages = {
   'help:articles.safety.blocks.list1.1': Record<string, never>;
   'help:articles.safety.blocks.list1.2': Record<string, never>;
   'help:articles.safety.blocks.list1.3': Record<string, never>;
+  'help:articles.safety.blocks.list1.4': Record<string, never>;
   'help:articles.safety.blocks.p1': Record<string, never>;
   'help:articles.troubleshoot.title': Record<string, never>;
   'help:articles.troubleshoot.lead': Record<string, never>;
@@ -5018,6 +5531,10 @@ export type Messages = {
   'help:model.keys': Record<string, never>;
   'help:model.desktopOnly': Record<string, never>;
   'help:model.related': Record<string, never>;
+  'help:model.newsCovered': Record<string, never>;
+  'help:model.changelog': Record<string, never>;
+  'help:unable.sync': Record<string, never>;
+  'help:unable.session': Record<string, never>;
   'nav:activity.background': Record<string, never>;
   'nav:activity.running': Record<string, never>;
   'nav:activity.question': Record<string, never>;
@@ -5092,6 +5609,7 @@ export type Messages = {
   'nav:notice.disconnected': Record<string, never>;
   'nav:notice.scheduleNotSent': Record<string, never>;
   'nav:notice.scheduleOutcome': { name: Value; text: Value };
+  'nav:notice.mute': Record<string, never>;
   'nav:bar.account': { name: Value };
   'nav:bar.signIn': Record<string, never>;
   'nav:bar.accountQuota': Record<string, never>;
@@ -5114,10 +5632,14 @@ export type Messages = {
   'nav:bar.signedOut': Record<string, never>;
   'nav:bar.accountUnnamed': Record<string, never>;
   'nav:bar.simulation': Record<string, never>;
+  'nav:bar.mute': Record<string, never>;
   'nav:sessionActionsOf': { title: Value };
   'nav:quota.signedOut': Record<string, never>;
   'nav:quota.afterSession': Record<string, never>;
   'nav:title.usage': Record<string, never>;
+  'nav:mute': Record<string, never>;
+  'nav:unmute': Record<string, never>;
+  'nav:muted': Record<string, never>;
   'schedules:file.key': Record<string, never>;
   'schedules:file.guide.intro': Record<string, never>;
   'schedules:file.guide.reload': Record<string, never>;
@@ -5366,6 +5888,19 @@ export type Messages = {
   'service:web.badLogin': Record<string, never>;
   'service:web.sessionLimit': Record<string, never>;
   'service:web.loginUnavailable': Record<string, never>;
+  'service:plugins.unknown': Record<string, never>;
+  'service:plugins.broken': { file: Value; reason: Value };
+  'service:plugins.unset': { titles: ListValue };
+  'service:plugins.noEvent': Record<string, never>;
+  'service:plugins.noCommands': Record<string, never>;
+  'service:plugins.option.unknown': { key: Value };
+  'service:plugins.option.string': { title: Value };
+  'service:plugins.option.number': { title: Value };
+  'service:plugins.option.boolean': { title: Value };
+  'service:plugins.option.choice': { title: Value };
+  'service:plugins.option.choiceOfString': { title: Value };
+  'service:plugins.option.min': { title: Value; min: Value };
+  'service:plugins.option.max': { title: Value; max: Value };
   'service:certificate.noDomain': Record<string, never>;
   'service:certificate.tooLong': Record<string, never>;
   'service:certificate.chainFormat': Record<string, never>;
@@ -5441,6 +5976,7 @@ export type Messages = {
   'session:toolState.completed': Record<string, never>;
   'session:toolState.cancelled': Record<string, never>;
   'session:toolState.denied': Record<string, never>;
+  'session:toolState.expired': Record<string, never>;
   'session:toolState.failed': Record<string, never>;
   'session:toolState.unknown': Record<string, never>;
   'session:work.waitingAnswer': Record<string, never>;
@@ -5548,6 +6084,9 @@ export type Messages = {
   'session:approval.evenBypassing': Record<string, never>;
   'session:approval.deny': Record<string, never>;
   'session:approval.allow': Record<string, never>;
+  'session:approval.countdown': { time: Value };
+  'session:approval.hold': Record<string, never>;
+  'session:approval.holdHint': Record<string, never>;
   'session:message.terminalHint': Record<string, never>;
   'session:message.terminal': Record<string, never>;
   'session:message.edit': Record<string, never>;
@@ -5572,6 +6111,8 @@ export type Messages = {
   'session:empty.more': Record<string, never>;
   'session:toEnd': Record<string, never>;
   'session:textMenu': Record<string, never>;
+  'session:tasks.label': Record<string, never>;
+  'session:tasks.progress': { done: Value; count: Value };
   'session:composer.message': Record<string, never>;
   'session:composer.remove': Record<string, never>;
   'session:composer.compact': Record<string, never>;
@@ -5589,6 +6130,8 @@ export type Messages = {
   'session:composer.send': Record<string, never>;
   'session:composer.contextUsed': { percent: Value };
   'session:composer.tooLong': { limit: Value };
+  'session:composer.sync': Record<string, never>;
+  'session:composer.syncDetail': Record<string, never>;
   'session:picture.title': Record<string, never>;
   'session:picture.enlarge': Record<string, never>;
   'session:picture.note': { type: Value; size: Value };
@@ -5643,6 +6186,21 @@ export type Messages = {
   'session:export.tool': { name: Value };
   'session:export.you': Record<string, never>;
   'session:export.untitled': Record<string, never>;
+  'session:exportDialog.title': Record<string, never>;
+  'session:exportDialog.content': Record<string, never>;
+  'session:exportDialog.answers.label': Record<string, never>;
+  'session:exportDialog.answers.detail': Record<string, never>;
+  'session:exportDialog.said.label': Record<string, never>;
+  'session:exportDialog.said.detail': Record<string, never>;
+  'session:exportDialog.all.label': Record<string, never>;
+  'session:exportDialog.all.detail': Record<string, never>;
+  'session:exportDialog.range': Record<string, never>;
+  'session:exportDialog.every': Record<string, never>;
+  'session:exportDialog.recent': Record<string, never>;
+  'session:exportDialog.turns': Record<string, never>;
+  'session:exportDialog.turnsUnit': Record<string, never>;
+  'session:exportDialog.save': Record<string, never>;
+  'session:exportDialog.reading': Record<string, never>;
   'session:simulation.scenario': Record<string, never>;
   'session:simulation.label': Record<string, never>;
   'session:simulation.chat': Record<string, never>;
@@ -5693,6 +6251,7 @@ export type Messages = {
   'session:context.percent': { percent: Value };
   'session:context.usedLeft': { used: Value; left: Value };
   'session:elsewhere.beside': { names: ListValue };
+  'session:elsewhere.close': Record<string, never>;
   'session:elsewhere.remote': { device: Value; path: Value };
   'session:elsewhere.offline': { device: Value; path: Value };
   'session:elsewhere.notConnected': { device: Value };
@@ -5714,7 +6273,28 @@ export type Messages = {
   'session:action.ccdt': Record<string, never>;
   'session:action.refresh': Record<string, never>;
   'session:action.delete': Record<string, never>;
+  'session:action.sync': Record<string, never>;
   'session:closeError': Record<string, never>;
+  'session:sync.title': { name: Value };
+  'session:sync.intro': Record<string, never>;
+  'session:sync.direction': Record<string, never>;
+  'session:sync.up': Record<string, never>;
+  'session:sync.down': Record<string, never>;
+  'session:sync.server': { path: Value };
+  'session:sync.comparing': Record<string, never>;
+  'session:sync.none': Record<string, never>;
+  'session:sync.added': { count: number };
+  'session:sync.differ': { count: number };
+  'session:sync.same': { count: number };
+  'session:sync.more': { count: number };
+  'session:sync.replace': { count: number };
+  'session:sync.merge': Record<string, never>;
+  'session:sync.copied': Record<string, never>;
+  'session:sync.mergePrompt': { files: Value; computer: Value; server: Value };
+  'session:sync.run': { count: number };
+  'session:sync.copying': Record<string, never>;
+  'session:sync.done': { count: number };
+  'session:sync.separator': Record<string, never>;
   'settings:wait.connect.title': Record<string, never>;
   'settings:wait.connect.detail': Record<string, never>;
   'settings:wait.ssh.title': Record<string, never>;
@@ -5784,6 +6364,8 @@ export type Messages = {
   'settings:cli.bashOutputMaxChars.chars': { n: Value };
   'settings:cli.toolSearch.title': Record<string, never>;
   'settings:cli.toolSearch.detail': Record<string, never>;
+  'settings:cli.todoTools.title': Record<string, never>;
+  'settings:cli.todoTools.detail': Record<string, never>;
   'settings:cli.enableArtifact.title': Record<string, never>;
   'settings:cli.enableArtifact.detail': Record<string, never>;
   'settings:cli.denyInsteadOfPrompting.title': Record<string, never>;
@@ -5829,6 +6411,7 @@ export type Messages = {
   'settings:about.sameVersion': Record<string, never>;
   'settings:about.updatesFromService': Record<string, never>;
   'settings:about.updatesManual': Record<string, never>;
+  'settings:about.updatesFromGithub': Record<string, never>;
   'settings:about.releases': Record<string, never>;
   'settings:about.noUpdates': Record<string, never>;
   'settings:about.troubleshoot': Record<string, never>;
@@ -5854,6 +6437,8 @@ export type Messages = {
   'settings:section.shell.words': Record<string, never>;
   'settings:section.web.name': Record<string, never>;
   'settings:section.web.words': Record<string, never>;
+  'settings:section.plugins.name': Record<string, never>;
+  'settings:section.plugins.words': Record<string, never>;
   'settings:section.account.name': Record<string, never>;
   'settings:section.account.words': Record<string, never>;
   'settings:section.claude.name': Record<string, never>;
@@ -5892,6 +6477,17 @@ export type Messages = {
   'settings:notify.testTitle': Record<string, never>;
   'settings:notify.testBody': Record<string, never>;
   'settings:notify.test': Record<string, never>;
+  'settings:notify.here': Record<string, never>;
+  'settings:notify.push.heading': Record<string, never>;
+  'settings:notify.push.intro': Record<string, never>;
+  'settings:notify.push.none': Record<string, never>;
+  'settings:notify.push.manage': Record<string, never>;
+  'settings:notify.push.events': { events: Value };
+  'settings:notify.push.noEvents': Record<string, never>;
+  'settings:notify.muted.heading': Record<string, never>;
+  'settings:notify.muted.intro': Record<string, never>;
+  'settings:notify.muted.none': Record<string, never>;
+  'settings:notify.muted.unmute': Record<string, never>;
   'settings:simulation.cli': Record<string, never>;
   'settings:simulation.instructions': Record<string, never>;
   'settings:theme.heading': Record<string, never>;
@@ -5986,6 +6582,9 @@ export type Messages = {
   'settings:instructions.intro': Record<string, never>;
   'settings:instructions.placeholder': Record<string, never>;
   'settings:instructions.reload': Record<string, never>;
+  'settings:instructions.project.title': Record<string, never>;
+  'settings:instructions.project.detail': Record<string, never>;
+  'settings:instructions.project.run': { name: Value };
   'settings:web.credential': Record<string, never>;
   'settings:web.currentCode': Record<string, never>;
   'settings:web.saving': Record<string, never>;
@@ -6063,6 +6662,43 @@ export type Messages = {
   'settings:web.lastActive': { time: Value };
   'settings:web.revokeOf': { name: Value };
   'settings:web.forwardedBy': { address: Value };
+  'settings:plugins.intro': Record<string, never>;
+  'settings:plugins.empty': Record<string, never>;
+  'settings:plugins.enable': { title: Value };
+  'settings:plugins.version': { version: Value };
+  'settings:plugins.author': { name: Value };
+  'settings:plugins.failed': { time: Value };
+  'settings:plugins.show': Record<string, never>;
+  'settings:plugins.hide': Record<string, never>;
+  'settings:plugins.settings': Record<string, never>;
+  'settings:plugins.secretSet': Record<string, never>;
+  'settings:plugins.unset': Record<string, never>;
+  'settings:plugins.clearValue': Record<string, never>;
+  'settings:plugins.try.running': Record<string, never>;
+  'settings:plugins.try.button': Record<string, never>;
+  'settings:plugins.log.heading': Record<string, never>;
+  'settings:plugins.log.empty': Record<string, never>;
+  'settings:plugins.log.refresh': Record<string, never>;
+  'settings:plugins.log.clear': Record<string, never>;
+  'settings:plugins.log.trial': Record<string, never>;
+  'settings:plugins.log.ms': { ms: Value };
+  'settings:plugins.log.result.ok': Record<string, never>;
+  'settings:plugins.log.result.failed': Record<string, never>;
+  'settings:plugins.log.result.failedCode': { code: Value };
+  'settings:plugins.log.result.timeout': Record<string, never>;
+  'settings:plugins.log.result.unstarted': Record<string, never>;
+  'settings:plugins.event.ApprovalRequested': Record<string, never>;
+  'settings:plugins.event.QuestionAsked': Record<string, never>;
+  'settings:plugins.event.TerminalWaiting': Record<string, never>;
+  'settings:plugins.event.WaitResolved': Record<string, never>;
+  'settings:plugins.event.BackgroundOnly': Record<string, never>;
+  'settings:plugins.event.RunError': Record<string, never>;
+  'settings:plugins.event.RunEnded': Record<string, never>;
+  'settings:plugins.event.DeviceOnline': Record<string, never>;
+  'settings:plugins.event.DeviceOffline': Record<string, never>;
+  'settings:plugins.events.heading': Record<string, never>;
+  'settings:plugins.events.intro': Record<string, never>;
+  'settings:plugins.events.on': { event: Value };
   'settings:proxy.domainFirst': Record<string, never>;
   'settings:proxy.pathFirst': Record<string, never>;
   'settings:proxy.upstreamForm': Record<string, never>;

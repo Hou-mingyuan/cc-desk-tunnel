@@ -9,7 +9,7 @@ import { Service, proxyFor } from './connection.mjs';
 import { readKeys } from './keys.mjs';
 import { pad, pick } from './picker.mjs';
 import { choices, entries, parse, readRemote, save, shown } from './settings.mjs';
-import { discard, protect, reveal } from './secret.mjs';
+import { discard, protect, revealLater } from './secret.mjs';
 import { bundled, desktop, releasePage, version } from './runtime.mjs';
 import { relay } from './terminal.mjs';
 import { markOnline, onlineAt, stayOnline } from './online.mjs';
@@ -22,13 +22,16 @@ import {
   approve,
   deny,
   logs,
+  mute,
   printTask,
   status as statusOf,
   stop,
   tell,
+  unmute,
   wait,
 } from './tasks.mjs';
 import { UPDATE_TICK_MS, lookDue } from '../../desktop/src/update-check.ts';
+import { quotaName } from '../../desktop/src/quota.ts';
 
 const help = () => t('cli:help.main');
 
@@ -75,7 +78,8 @@ const using = (run) =>
   run.surface !== 'terminal'
     ? t('cli:using.window')
     : t(`cli:using.${['working', 'waiting'].includes(run.activity) ? run.activity : 'idle'}`);
-const status = (session) => (session.activeRun ? ` [${using(session.activeRun)}]` : '');
+const status = (session) =>
+  `${session.activeRun ? ` [${using(session.activeRun)}]` : ''}${session.muted ? ` ${dim(t('cli:sessions.muted'))}` : ''}`;
 
 async function readSecret(prompt) {
   const input = process.stdin;
@@ -174,9 +178,17 @@ async function target(config, values) {
   return server;
 }
 
+// The token, as a promise: reading it back from the system's store takes a while (half a second through DPAPI on
+// Windows), which the connection to the service is made in. A service with no token kept is told at once.
 function credentials(server) {
-  const token = process.env.CCDT_TOKEN || reveal(server.url, server.token);
-  if (!token) throw new Error(t('cli:server.noToken'));
+  if (process.env.CCDT_TOKEN) return Promise.resolve(process.env.CCDT_TOKEN);
+  if (!server.token) throw new Error(t('cli:server.noToken'));
+  const token = revealLater(server.url, server.token).then((token) => {
+    if (!token) throw new Error(t('cli:server.noToken'));
+    return token;
+  });
+  // Told by whoever waits on it; meanwhile a failure is no unhandled rejection, which would end ccdt.
+  token.catch(() => {});
   return token;
 }
 
@@ -308,7 +320,7 @@ const DESKTOP_UPGRADE = (next) =>
 
 async function upgrade(config, values) {
   const server = await target(config, values);
-  const token = credentials(server);
+  const token = await credentials(server);
   let current;
   try {
     const service = await signIn(config, values);
@@ -575,9 +587,8 @@ function listed(sessions) {
 }
 
 function usage(summary) {
-  const windows = ['five_hour', 'seven_day', 'seven_day_opus'];
   const lines = summary.windows.map((window) => {
-    const name = windows.includes(window.name) ? t(`cli:usage.window.${window.name}`) : window.name;
+    const name = quotaName(t, window.name) ?? window.name;
     return t(window.resetsAt ? 'cli:usage.lineReset' : 'cli:usage.line', {
       name: name.padEnd(8),
       used: window.utilization === null ? '—' : `${Math.round(window.utilization)}%`,
@@ -734,7 +745,18 @@ export function printing(argv) {
   return args;
 }
 
-const AGENT_COMMANDS = { status: statusOf, tell, wait, logs, stop, approve, deny, answer };
+const AGENT_COMMANDS = {
+  status: statusOf,
+  tell,
+  wait,
+  logs,
+  stop,
+  approve,
+  deny,
+  answer,
+  mute,
+  unmute,
+};
 
 // What the commands for programs need of ccdt: a quiet sign-in, and this computer's execution channel kept for a run
 // on it while they wait.
@@ -919,6 +941,7 @@ export async function main(argv) {
                   : session.activeRun.waiting === 'background'
                     ? 'background'
                     : 'running',
+            ...(session.muted ? { muted: true } : {}),
             updated_at: session.updatedAt,
           })),
         )}\n`,

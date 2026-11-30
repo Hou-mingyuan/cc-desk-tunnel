@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { platformOf } from '@cc-desk-tunnel/protocol';
+import type { Plugin } from '@cc-desk-tunnel/protocol';
 import { languageChoices, languageNames } from '@cc-desk-tunnel/i18n';
 import {
   ArrowLeft,
@@ -13,6 +14,7 @@ import {
   Keyboard,
   LogOut,
   Palette,
+  Plug,
   Search,
   Settings,
   SlidersHorizontal,
@@ -20,7 +22,7 @@ import {
   SquareTerminal,
   UserRound,
 } from 'lucide-react';
-import { type T, useT } from './i18n.ts';
+import { localeOf, type T, useT } from './i18n.ts';
 import type { ConnectedDevice, ProxyClient } from './client.ts';
 import WebAccessSettings from './WebAccessSettings.tsx';
 import InstallAppSettings from './InstallAppSettings.tsx';
@@ -32,9 +34,10 @@ import { waitFields } from './setting-fields.ts';
 import { inSummary, sampleStats, statFields, summaryText } from './turnStats.ts';
 import { barText, inBar, sampleSession, sessionFields } from './sessionStats.ts';
 import { GithubMark, openProject, project } from './project.tsx';
-import { selfUpdating } from './platform.ts';
+import { selfUpdating, updatePolicy } from './client-update-policy.ts';
 import GlobalInstructions from './GlobalInstructions.tsx';
 import IdleCompactionSettings from './IdleCompactionSettings.tsx';
+import PluginSettings, { pluginEventName } from './PluginSettings.tsx';
 import SettingsPanel from './SettingsPanel.tsx';
 import { useShared } from './shared.ts';
 import type { Account } from './shared.ts';
@@ -53,6 +56,7 @@ export type Section =
   | 'context'
   | 'shell'
   | 'web'
+  | 'plugins'
   | 'account'
   | 'claude'
   | 'instructions'
@@ -71,6 +75,7 @@ export const sections: { id: Section; group: Group; icon: typeof Bell }[] = [
   { id: 'context', group: 'server', icon: Hourglass },
   { id: 'shell', group: 'server', icon: SquareTerminal },
   { id: 'web', group: 'server', icon: Globe },
+  { id: 'plugins', group: 'server', icon: Plug },
   { id: 'account', group: 'claude', icon: UserRound },
   { id: 'claude', group: 'claude', icon: SlidersHorizontal },
   { id: 'instructions', group: 'claude', icon: FileText },
@@ -700,13 +705,39 @@ function ConnectionSettings({
     </Page>
   );
 }
-function Notices() {
+// The events of a run, which a plugin that handles any of them pushes elsewhere what this page notifies of.
+const sessionEvents = new Set<string>([
+  'ApprovalRequested',
+  'QuestionAsked',
+  'TerminalWaiting',
+  'BackgroundOnly',
+  'RunError',
+  'RunEnded',
+]);
+// What tells the user of their sessions, in three parts that are kept in different places: this computer's
+// notifications, the service's plugins that push elsewhere, and the sessions muted for both. Before a connection
+// only the first.
+function Notices({
+  client,
+  plugins,
+  browser,
+  server,
+  go,
+}: {
+  client: ProxyClient;
+  plugins: Plugin[];
+  browser: boolean;
+  server: boolean;
+  go: (section: Section) => void;
+}) {
   const t = useT();
   const { notify } = usePrefs();
   const set = (values: Partial<typeof notify>) =>
     setPrefs((prefs) => ({ ...prefs, notify: { ...prefs.notify, ...values } }));
   return (
     <Page title={t('settings:notify.heading')} intro={t('settings:notify.intro')}>
+      <h2 className="page-heading">{t('settings:notify.here')}</h2>
+      <p className="muted page-section-note">{localScope(t, browser)}</p>
       <div className="card">
         <Row title={t('settings:notify.enabled')} detail={t('settings:notify.enabledDetail')}>
           <Switch
@@ -758,7 +789,117 @@ function Notices() {
           {t('settings:notify.test')}
         </button>
       )}
+      {server && (
+        <>
+          <PushPlugins client={client} plugins={plugins} go={go} />
+          <MutedSessions client={client} />
+        </>
+      )}
     </Page>
+  );
+}
+function PushPlugins({
+  client,
+  plugins,
+  go,
+}: {
+  client: ProxyClient;
+  plugins: Plugin[];
+  go: (section: Section) => void;
+}) {
+  const t = useT();
+  const [failure, setFailure] = useState<string | null>(null);
+  const pushing = plugins.filter((plugin) => plugin.events.some((name) => sessionEvents.has(name)));
+  const list = new Intl.ListFormat(localeOf(t), { style: 'narrow', type: 'unit' });
+  async function enable(id: string, enabled: boolean) {
+    setFailure(null);
+    try {
+      await client.request({ type: 'plugin.enable', id, enabled });
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : t('settings:saveFailed'));
+    }
+  }
+  return (
+    <>
+      <SettingsHeading help="background#push">{t('settings:notify.push.heading')}</SettingsHeading>
+      <p className="muted page-section-note">{t('settings:notify.push.intro')}</p>
+      {failure && (
+        <p className="error-text" role="alert">
+          {failure}
+        </p>
+      )}
+      {pushing.length === 0 && <p className="muted">{t('settings:notify.push.none')}</p>}
+      <div className="card" hidden={pushing.length === 0}>
+        {pushing.map((plugin) => {
+          const on = plugin.events.filter((name) => !plugin.off.includes(name));
+          return (
+            <Row
+              key={plugin.id}
+              title={plugin.title}
+              detail={
+                on.length
+                  ? t('settings:notify.push.events', {
+                      events: list.format(on.map((name) => pluginEventName(t, name))),
+                    })
+                  : t('settings:notify.push.noEvents')
+              }
+            >
+              <Switch
+                label={t('settings:plugins.enable', { title: plugin.title })}
+                checked={plugin.enabled}
+                onChange={(enabled) => void enable(plugin.id, enabled)}
+              />
+            </Row>
+          );
+        })}
+      </div>
+      <button type="button" className="button secondary" onClick={() => go('plugins')}>
+        {t('settings:notify.push.manage')}
+      </button>
+    </>
+  );
+}
+function MutedSessions({ client }: { client: ProxyClient }) {
+  const t = useT();
+  const { sessions } = useSyncExternalStore(client.subscribe, client.getSnapshot);
+  const [failure, setFailure] = useState<string | null>(null);
+  const muted = sessions.filter((session) => session.muted);
+  async function unmute(sessionId: string) {
+    setFailure(null);
+    try {
+      await client.request({ type: 'session.mute', sessionId, muted: false });
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : t('settings:saveFailed'));
+    }
+  }
+  return (
+    <>
+      <SettingsHeading help="background#mute">{t('settings:notify.muted.heading')}</SettingsHeading>
+      <p className="muted page-section-note">{t('settings:notify.muted.intro')}</p>
+      {failure && (
+        <p className="error-text" role="alert">
+          {failure}
+        </p>
+      )}
+      {muted.length === 0 && <p className="muted">{t('settings:notify.muted.none')}</p>}
+      <div className="card" hidden={muted.length === 0}>
+        {muted.map((session) => (
+          <Row
+            key={session.id}
+            title={session.title}
+            detail={[session.device?.name, session.projectPath].filter(Boolean).join(' · ')}
+          >
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => void unmute(session.id)}
+            >
+              {t('settings:notify.muted.unmute')}
+            </button>
+          </Row>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -798,14 +939,7 @@ function About({
       </div>
       <h2 className="page-heading">{t('settings:about.updates')}</h2>
       <div className="card">
-        <Row
-          title={t('settings:about.sameVersion')}
-          detail={
-            selfUpdating
-              ? t('settings:about.updatesFromService')
-              : t('settings:about.updatesManual')
-          }
-        >
+        <Row title={t('settings:about.sameVersion')} detail={t(updatePolicy.description)}>
           <span className="setting-actions">
             {updates.map((item) => (
               <button
@@ -898,7 +1032,13 @@ export default function SettingsPage({
   disconnect,
   browser = false,
   here,
+  syncInstructions,
+  plugins = [],
 }: {
+  // The selected session's project, whose instructions and skills can be synced with the service.
+  syncInstructions?: { name: string; open: () => void };
+  // The service's plugins, once there is a connection to one.
+  plugins?: Plugin[];
   // This computer as the service lists it, with the shells it runs Claude's scripts in. A Windows one has a page for
   // the shell Claude should prefer.
   here?: ConnectedDevice;
@@ -1014,7 +1154,7 @@ export default function SettingsPage({
             )
           ) : section === 'instructions' ? (
             native ? (
-              <GlobalInstructions client={client} />
+              <GlobalInstructions client={client} sync={syncInstructions} />
             ) : (
               <Page
                 title={sectionName(t, 'instructions')}
@@ -1033,6 +1173,8 @@ export default function SettingsPage({
             <Page title={sectionName(t, 'web')} intro={t('settings:scope.everyDevice')}>
               <WebAccessSettings client={client} browser={browser} connectionUrl={form.url} />
             </Page>
+          ) : section === 'plugins' ? (
+            <PluginSettings client={client} plugins={plugins} />
           ) : section === 'install' && browser ? (
             <InstallAppSettings />
           ) : section === 'general' ? (
@@ -1047,7 +1189,7 @@ export default function SettingsPage({
           ) : section === 'connection' ? (
             <ConnectionSettings form={form} changeForm={changeForm} />
           ) : section === 'notifications' ? (
-            <Notices />
+            <Notices client={client} plugins={plugins} browser={browser} server={!back} go={go} />
           ) : section === 'shortcuts' ? (
             <ShortcutSettings />
           ) : (

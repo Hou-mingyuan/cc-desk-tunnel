@@ -8,11 +8,13 @@ import {
   Plus,
   RefreshCw,
   Shrink,
+  FolderSync,
   Square,
   SquareSlash,
 } from 'lucide-react';
 import { isWindowsPath } from '@cc-desk-tunnel/protocol';
 import type {
+  Task,
   AccountQuota,
   Effort,
   NativeCapabilities,
@@ -24,6 +26,7 @@ import type {
 import { useT } from './i18n.ts';
 import { slashCommands } from './commands.ts';
 import ComposerControls from './ComposerControls.tsx';
+import TaskChecklist from './TaskChecklist.tsx';
 import MessageInput, { messageLimit } from './MessageInput.tsx';
 import type { MessageInputHandle } from './MessageInput.tsx';
 import PermissionMenu from './PermissionMenu.tsx';
@@ -79,6 +82,7 @@ export default function Composer({
   nativeSession,
   metrics,
   quota,
+  tasks,
   openAccount,
   send,
   resume,
@@ -86,6 +90,7 @@ export default function Composer({
   refresh,
   configure,
   stop,
+  syncInstructions,
 }: {
   session: Session;
   // Absent for a session that belongs to no project.
@@ -111,6 +116,8 @@ export default function Composer({
   nativeSession: NativeSession | null;
   metrics: NativeMetrics | null;
   quota: AccountQuota | null;
+  // Claude Code's task list as the session's events leave it.
+  tasks: Task[];
   openAccount: () => void;
   // Sends the draft, or the text given instead of it.
   send: (text?: string) => void;
@@ -124,6 +131,8 @@ export default function Composer({
     permissionMode?: PermissionMode;
   }) => Promise<void>;
   stop: () => void;
+  // Opens the sync of the project's instructions and skills with the service, where it can be done.
+  syncInstructions?: () => void;
 }) {
   const t = useT();
   const input = useRef<MessageInputHandle>(null);
@@ -176,6 +185,22 @@ export default function Composer({
               : '/compact',
             disabled: controlsDisabled || !canCompact,
             run: compact,
+          },
+        ]
+      : []),
+    ...(syncInstructions && 'sync'.startsWith(typed)
+      ? [
+          {
+            key: 'sync',
+            icon: <FolderSync />,
+            title: t('session:composer.sync'),
+            detail: t('session:composer.syncDetail'),
+            disabled: false,
+            run: () => {
+              setSlashOpen(false);
+              setDraft('');
+              syncInstructions();
+            },
           },
         ]
       : []),
@@ -254,6 +279,7 @@ export default function Composer({
   }
   return (
     <div className="composer-area">
+      <TaskChecklist tasks={tasks} working={busy} />
       {menuShown && (
         <div
           className="slash-menu"

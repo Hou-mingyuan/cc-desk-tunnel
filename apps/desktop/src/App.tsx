@@ -12,6 +12,8 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { wordsText } from '@cc-desk-tunnel/i18n';
 import {
+  Bell,
+  BellOff,
   CircleHelp,
   Download,
   FileDown,
@@ -19,6 +21,7 @@ import {
   FolderMinus,
   FolderOpen,
   FolderSymlink,
+  FolderSync,
   GitFork,
   Laptop,
   LogOut,
@@ -37,6 +40,7 @@ import {
 } from 'lucide-react';
 import { GithubMark, openProject, project } from './project.tsx';
 import type {
+  Device,
   Effort,
   EventPayload,
   PermissionMode,
@@ -44,7 +48,13 @@ import type {
   Session,
   SessionEvent,
 } from '@cc-desk-tunnel/protocol';
-import { FORCED_UPGRADE_SINCE, platformOf, projectOf, runWorking } from '@cc-desk-tunnel/protocol';
+import {
+  FORCED_UPGRADE_SINCE,
+  platformOf,
+  projectOf,
+  runWorking,
+  tasksOf,
+} from '@cc-desk-tunnel/protocol';
 import { browserSession, browserSocket, watchActivity } from './browser-api.ts';
 import { CertificateWarning } from './WebGate.tsx';
 import { hostCapabilities } from './host-capabilities.ts';
@@ -56,7 +66,7 @@ import { say, useT } from './i18n.ts';
 import Composer from './Composer.tsx';
 import SessionBar from './SessionBar.tsx';
 import { deviceName, isHere, thisDevice } from './device.ts';
-import { selfUpdating } from './platform.ts';
+import { clientInstallers, updatePolicy } from './client-update-policy.ts';
 import { useClientUpgrade } from './client-upgrade.ts';
 import { useDrafts } from './drafts.ts';
 import { useDrawerSwipe } from './useDrawerSwipe.ts';
@@ -67,13 +77,16 @@ import { outcomeText, taskMessage, useSchedules } from './schedules.ts';
 import type { Scenario } from './Composer.tsx';
 import Conversation from './Conversation.tsx';
 import FilePanel from './FilePanel.tsx';
-import { filePlaces, nativeLabels, sessionFolder, sftpPath } from './files.ts';
+import { filePlaces, nativeLabels, serverFolders, sessionFolder, sftpPath } from './files.ts';
 import type { FilePlace } from './files.ts';
 import type { ConnectionForm } from './LoginPage.tsx';
 import type { SignInReport } from './Launcher.tsx';
 import { exportSession } from './exportSession.ts';
+import ExportDialog from './ExportDialog.tsx';
 import { useShared } from './shared.ts';
 import { useNotifications } from './notifications.ts';
+import SyncDialog from './SyncDialog.tsx';
+import { sidesOf } from './instructionsSync.ts';
 import { isInside, isNewer, pathKey, projectName } from './paths.ts';
 import { getPrefs, setPrefs, toggled, usePrefs } from './prefs.ts';
 import { UPDATE_TICK_MS, lookDue } from './update-check.ts';
@@ -99,7 +112,7 @@ import type { BarMenu } from './TitleBar.tsx';
 import IdleReminder from './IdleReminder.tsx';
 import { CcdtDialog } from './CcdtDialog.tsx';
 import { SetupTokenDialog } from './SetupTokenDialog.tsx';
-import { IconButton, Menu } from './ui.tsx';
+import { IconButton, Menu, Modal } from './ui.tsx';
 import type { MenuItem, MenuPosition } from './ui.tsx';
 
 // The notes of every version so far are read only when asked for, and stay out of what the window starts with.
@@ -130,6 +143,9 @@ const narrow = () => matchMedia('(max-width: 700px)').matches;
 // window how it goes until it has connected, and gives way to a sign-in window when the connection ends for good
 // (see Launcher.tsx). Run in a browser from the source tree, the page that signs in passes the same as `signIn`,
 // `report` and `leave` (see main.tsx). `browser`: the service's own page, signed in already.
+// A folder of a computer, the service's directory for it, and what to call it (see instructionsSync.ts).
+type SyncPlace = { device: Device; path: string; root: string; name: string };
+
 export function App({
   browser,
   signIn,
@@ -161,6 +177,8 @@ export function App({
   const [clock] = useState(() => ({ now: client.serviceNow, activityAt: client.activityAt }));
   // The version whose notes are shown, over whichever page is up.
   const [notes, setNotes] = useState<string | null>(null);
+  // The session whose export is being chosen.
+  const [exporting, setExporting] = useState<Session | null>(null);
   const notesDialog = notes && (
     <Suspense fallback={null}>
       <ReleaseNotes version={notes} onClose={() => setNotes(null)} />
@@ -185,6 +203,8 @@ export function App({
   const [refreshing, setRefreshing] = useState(false);
   const statusPending = useRef(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
+  // The folder whose instructions and skills are being synced with the service.
+  const [syncing, setSyncing] = useState<SyncPlace | null>(null);
   const quotaPrimed = useRef<string | null>(null);
   const [findRequest, setFindRequest] = useState(0);
   const refreshed = useRef(new Set<string>());
@@ -274,6 +294,8 @@ export function App({
   // Opening a session in ccdt found it not installed (`{}`), or of another release (`installed`).
   const [ccdtNeeded, setCcdtNeeded] = useState<{ installed?: string } | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  // For each session, the sessions of other connections that the note about them was closed on.
+  const [besideClosed, setBesideClosed] = useState<Record<string, string[]>>({});
   const closeMenu = useCallback(() => setMenu(null), []);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteSession, setDeleteSession] = useState<Session | null>(null);
@@ -424,7 +446,8 @@ export function App({
   }
   // Two connections may have Claude working in one folder at once, each unaware of the other. A window tells
   // the others what it has running, and says so when another's session works where the shown one does. A
-  // session this window lists too is the same service's and no other.
+  // session this window lists too is the same service's and no other. Closed, the note stays closed for the
+  // shown session until a session it did not name works there too.
   const running = JSON.stringify(
     connected
       ? sessions
@@ -437,18 +460,22 @@ export function App({
   }, [running]);
   const overlaps = (one: string, other: string) =>
     pathKey(one) === pathKey(other) || isInside(one, [other]) || isInside(other, [one]);
-  const beside =
+  const besideRuns =
     selected && !away
-      ? othersBusy
-          .filter((entry) =>
-            entry.runs.some(
+      ? othersBusy.flatMap((entry) =>
+          entry.runs
+            .filter(
               (run) =>
                 !state.sessions.some((session) => session.id === run.id) &&
                 overlaps(run.folder, selected.projectPath),
-            ),
-          )
-          .map((entry) => `“${entry.name}”`)
+            )
+            .map((run) => ({ id: run.id, name: entry.name })),
+        )
       : [];
+  const besideNew = besideRuns.filter(
+    (run) => !(selected && besideClosed[selected.id]?.includes(run.id)),
+  );
+  const beside = besideNew.length ? [...new Set(besideRuns.map((run) => `“${run.name}”`))] : [];
   const recorded = selected ? state.events[selected.id] : undefined;
   const unfinished = selected ? state.live[selected.id] : undefined;
   const events = useMemo(
@@ -464,6 +491,7 @@ export function App({
     [events],
   );
   const capabilities = latest(events, 'native.capabilities') ?? state.capabilities;
+  const tasks = useMemo(() => tasksOf(events.map((event) => event.payload)), [events]);
   const metrics = latest(events, 'native.metrics');
   const canCompact = !!latest(events, 'native.context')?.persisted;
   // A chat run holds the CLI's state while it goes; a terminal holds only its own session.
@@ -501,18 +529,8 @@ export function App({
   const quotaSession = selected ?? state.sessions[0];
   const actionError = error instanceof RequestInterruptedError ? error.describe(connected) : error;
   const currentError = actionError ?? state.error;
-  // Offered when the service holds a newer installer than the running client.
-  const upgrade =
-    selfUpdating && version && state.release && isNewer(state.release, version)
-      ? state.release
-      : null;
-  // A service newer than this client that holds no installer for it yet, as just after its own upgrade: the
-  // release page has it. The service tells when its own arrives.
-  const behind =
-    selfUpdating && version && state.service && isNewer(state.service, version) && !upgrade
-      ? state.service
-      : null;
-  const upgrading = useClientUpgrade(setError);
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const upgrading = useClientUpgrade(setUpgradeError);
   // A service of a newer version: what that version changed can be read here, whether or not this system's
   // client upgrades itself.
   const ahead =
@@ -954,7 +972,18 @@ export function App({
     if (target.doing === 'addProject') void addProject();
     else if (target.doing === 'newSession') void newSession();
     else if (target.doing === 'files' && !prefs.filePanel.open) toggleFiles();
+    else if (target.doing === 'syncInstructions' && selectedSync) setSyncing(selectedSync);
+    else if (target.doing === 'exportSession' && selected) setExporting(selected);
   };
+  // They act on the session selected, which must allow them.
+  const helpUnable = (target: Target) =>
+    !('doing' in target)
+      ? undefined
+      : target.doing === 'syncInstructions' && !selectedSync
+        ? t('help:unable.sync')
+        : target.doing === 'exportSession' && !selected
+          ? t('help:unable.session')
+          : undefined;
   // A new session with words put in its input box, for the user to change and send.
   async function startWith(text: string) {
     const made = await newSession();
@@ -1231,6 +1260,15 @@ export function App({
       });
     });
   }
+  // Waits for nothing else, a run included: a run that is too loud is what one mutes.
+  function muteSession(sessionId: string, muted: boolean) {
+    setError(null);
+    notifications
+      .mute(sessionId, muted)
+      .catch((error: unknown) =>
+        setError(error instanceof Error ? error.message : t('common:failed')),
+      );
+  }
   function sessionMenu(session: Session): MenuItem[] {
     const idle = connected && !busy;
     const pinned = prefs.pinnedSessions.includes(session.id);
@@ -1243,6 +1281,12 @@ export function App({
             ...value,
             pinnedSessions: toggled(value.pinnedSessions, session.id),
           })),
+      },
+      {
+        label: session.muted ? t('nav:unmute') : t('nav:mute'),
+        icon: session.muted ? <Bell /> : <BellOff />,
+        disabled: !connected,
+        run: () => muteSession(session.id, !session.muted),
       },
       {
         label: t('session:action.rename'),
@@ -1271,9 +1315,7 @@ export function App({
         icon: <FileDown />,
         disabled: !connected,
         run: () => {
-          void act(async () => {
-            await exportSession(client, session);
-          });
+          setExporting(session);
         },
       },
       {
@@ -1282,6 +1324,7 @@ export function App({
         disabled: !connected,
         run: () => client.resync(session.id),
       },
+      ...syncItem(placeOf(session)),
       // To a project here or of another connected computer; the browser keeps no projects.
       ...(!browser
         ? [
@@ -1336,6 +1379,42 @@ export function App({
   }
   // A project of this computer or of another of the user's, connected or not. Only this computer's are pinned,
   // opened or pointed at another folder here; a new session goes into another computer's while it is connected.
+  // A folder of a computer whose instructions and skills can be synced with the directory the service works in for
+  // it (see instructionsSync.ts): through the desktop client, which reaches both. A session the service owns works in
+  // its folder already.
+  const syncable = (place: SyncPlace) =>
+    window.desktop && place.device.id !== serverDevice ? place : null;
+  function placeOf(session: Session) {
+    const project = projectIn(session);
+    const device = project?.device ?? session.device ?? (onThis(session) ? state.device : null);
+    return device
+      ? syncable({
+          device,
+          path: session.projectPath,
+          root: project?.root ?? session.nativeRoot ?? session.id,
+          name: project ? projectName(project) : session.title,
+        })
+      : null;
+  }
+  // Offered where it can be done; while the computer is away or the service offers no files, not now.
+  const syncItem = (place: SyncPlace | null): MenuItem[] =>
+    place
+      ? [
+          {
+            label: t('session:action.sync'),
+            icon: <FolderSync />,
+            disabled: !connected || !sidesOf(place, state.device, state.devices, state.files),
+            run: () => setSyncing(place),
+          },
+        ]
+      : [];
+  const selectedSync =
+    selected &&
+    placeOf(selected) &&
+    sidesOf(placeOf(selected)!, state.device, state.devices, state.files)
+      ? placeOf(selected)
+      : null;
+  const syncSides = syncing && sidesOf(syncing, state.device, state.devices, state.files);
   function projectMenu(entry: Project): MenuItem[] {
     const { path } = entry;
     const here = entry.device.id === state.device?.id;
@@ -1364,6 +1443,9 @@ export function App({
             },
           ]
         : []),
+      ...syncItem(
+        syncable({ device: entry.device, path, root: entry.root, name: projectName(entry) }),
+      ),
       {
         label: t('session:project.rename'),
         icon: <Pencil />,
@@ -1496,38 +1578,57 @@ export function App({
     : (state.account?.email ??
       capabilities?.account.email ??
       t(nativeMode ? 'nav:bar.accountUnnamed' : 'nav:bar.simulation'));
-  // The client's upgrade, from the service or the release page; while one runs, how it goes and a way to stop it.
-  const upgradeItems: MenuItem[] = upgrading.step
-    ? [
-        { label: upgrading.text!, icon: <Download />, disabled: true, run: () => undefined },
-        ...(upgrading.cancellable
-          ? [{ label: t('connection:update.cancelClient'), icon: <X />, run: upgrading.cancel }]
-          : []),
-      ]
-    : [upgrade, behind]
-        .filter((target): target is string => !!target)
-        .map((target) => ({
-          label: working.length
-            ? t(
-                target === upgrade
-                  ? 'connection:update.clientWorking'
-                  : 'connection:update.githubWorking',
-                { version: target, count: working.length },
-              )
-            : t(target === upgrade ? 'connection:update.client' : 'connection:update.github', {
-                version: target,
-              }),
-          icon: <Download />,
-          disabled: busy || working.length > 0,
-          run: () => upgrading.start(target === upgrade ? undefined : target),
-        }));
+  const publishedVersion =
+    update && ['available', 'manual'].includes(update.state) ? (update.latest ?? null) : null;
+  // The client's upgrade, to the service's version (see client-update-policy.ts); while one runs, how it goes
+  // and a way to stop it.
+  const [installer] = clientInstallers(updatePolicy, version, {
+    cachedInstaller: state.release,
+    serverVersion: state.service,
+  });
+  // Where the usual source is the service, label the GitHub fallback explicitly.
+  const fallback =
+    installer?.source === 'github' && updatePolicy.sources.includes('cachedInstaller');
+  const upgradeItems: MenuItem[] = [];
+  if (upgrading.step) {
+    upgradeItems.push({
+      label: upgrading.text!,
+      icon: <Download />,
+      disabled: true,
+      run: () => undefined,
+    });
+    if (upgrading.cancellable)
+      upgradeItems.push({
+        label: t('connection:update.cancelClient'),
+        icon: <X />,
+        run: upgrading.cancel,
+      });
+  } else if (installer) {
+    const target = installer.version;
+    upgradeItems.push({
+      label: working.length
+        ? t(fallback ? 'connection:update.githubWorking' : 'connection:update.clientWorking', {
+            version: target,
+            count: working.length,
+          })
+        : t(fallback ? 'connection:update.github' : 'connection:update.client', {
+            version: target,
+          }),
+      icon: <Download />,
+      disabled: busy || working.length > 0,
+      run: () => {
+        if (
+          updatePolicy.confirm &&
+          !window.confirm(t('connection:update.confirmInstall', { version: target }))
+        )
+          return;
+        upgrading.start(installer.source === 'github' ? target : undefined);
+      },
+    });
+  }
   // What an upgrade would bring is read where the upgrade is offered, before it is taken.
-  const newer =
-    upgrade ??
-    behind ??
-    ahead ??
-    (update && ['available', 'manual'].includes(update.state) ? (update.latest ?? null) : null);
-  const updates = [
+  const newer = installer?.version ?? ahead ?? publishedVersion;
+  const updates: MenuItem[] = [
     ...(newer
       ? [
           {
@@ -1543,8 +1644,8 @@ export function App({
   // The rail shows its button only for an update that exists, not for the standing offer to look for one.
   const pendingUpdate =
     upgrading.text ??
-    (upgrade || behind
-      ? t('connection:update.clientAvailable', { version: upgrade ?? behind ?? '' })
+    (installer
+      ? t('connection:update.clientAvailable', { version: installer.version })
       : update && ['available', 'manual', 'installing', 'restarting'].includes(update.state)
         ? (serviceUpdate?.label ?? null)
         : null);
@@ -1611,10 +1712,14 @@ export function App({
           disabled: !selected || !connected,
           separated: true,
           run: () => {
-            void act(async () => {
-              await exportSession(client, selected!);
-            });
+            setExporting(selected!);
           },
+        },
+        {
+          label: t('nav:bar.mute'),
+          checked: !!selected?.muted,
+          disabled: !selected || !connected,
+          run: () => muteSession(selected!.id, !selected!.muted),
         },
         {
           label: t(browser ? 'nav:bar.signOut' : 'nav:bar.disconnect'),
@@ -1889,6 +1994,12 @@ export function App({
           go={(section) => open('settings', section)}
           native={nativeMode}
           here={state.devices.find((device) => device.id === state.device?.id)}
+          syncInstructions={
+            selectedSync
+              ? { name: selectedSync.name, open: () => setSyncing(selectedSync) }
+              : undefined
+          }
+          plugins={state.plugins}
           form={form}
           changeForm={changeForm}
           workspaceRoot={workspaceRoots[0] ?? ''}
@@ -1934,6 +2045,7 @@ export function App({
             version={version || state.service || ''}
             go={showHelp}
             run={runHelp}
+            unable={helpUnable}
             tryPrompt={host.localProjects ? (text) => void startWith(text) : undefined}
           />
         </Suspense>
@@ -1969,13 +2081,9 @@ export function App({
               void createInProject(path);
             }}
             hereId={state.device?.id}
-            createElsewhere={
-              browser
-                ? undefined
-                : (deviceId, path) => {
-                    void createElsewhere(deviceId, path);
-                  }
-            }
+            createElsewhere={(deviceId, path) => {
+              void createElsewhere(deviceId, path);
+            }}
             sessionMenu={(session, position) =>
               setMenu({ kind: 'session', sessionId: session.id, ...position })
             }
@@ -2079,6 +2187,16 @@ export function App({
                 });
               }}
               stop={stopRun}
+              holdApproval={(runId, approvalId) => {
+                void act(async () => {
+                  await client.request({
+                    type: 'approval.hold',
+                    sessionId: selected!.id,
+                    runId,
+                    approvalId,
+                  });
+                });
+              }}
               replyApproval={async (runId, approvalId, allowed, answers, plan) => {
                 let sent = false;
                 await act(async () => {
@@ -2115,6 +2233,21 @@ export function App({
               <div className="elsewhere-bar" role="status">
                 <Laptop />
                 <p>{t('session:elsewhere.beside', { names: beside })}</p>
+                <IconButton
+                  title={t('session:elsewhere.close')}
+                  onClick={() =>
+                    selected &&
+                    setBesideClosed((closed) => ({
+                      ...closed,
+                      [selected.id]: [
+                        ...(closed[selected.id] ?? []),
+                        ...besideNew.map((run) => run.id),
+                      ],
+                    }))
+                  }
+                >
+                  <X />
+                </IconButton>
               </div>
             )}
             {selected && away && host.localProjects && (
@@ -2209,6 +2342,7 @@ export function App({
             {selected && (!away || remote) && (
               <Composer
                 openAccount={() => open('settings', 'account')}
+                syncInstructions={selectedSync ? () => setSyncing(selectedSync) : undefined}
                 session={selected}
                 projectName={projectIn(selected) ? projectName(projectIn(selected)!) : null}
                 chooseProject={
@@ -2235,6 +2369,7 @@ export function App({
                 nativeSession={nativeSession}
                 metrics={metrics}
                 quota={quota}
+                tasks={tasks}
                 send={(text) => {
                   void send(text);
                 }}
@@ -2282,6 +2417,7 @@ export function App({
                 project={selected && onThis(selected) ? selected.projectPath : null}
                 request={filesRequest}
                 aliasOf={nativeLabels(state.projects, state.sessions)}
+                sessionFolders={serverFolders(selectedForFiles ?? undefined, state.files)}
               />
             </aside>
           )}
@@ -2390,6 +2526,13 @@ export function App({
           }}
         />
       )}
+      {exporting && (
+        <ExportDialog
+          session={exporting}
+          save={(options) => act(() => exportSession(client, exporting, options).then(() => {}))}
+          close={() => setExporting(null)}
+        />
+      )}
       {ccdtNeeded && (
         <CcdtDialog
           installed={ccdtNeeded.installed}
@@ -2398,6 +2541,21 @@ export function App({
         />
       )}
       {notesDialog}
+      {upgradeError && (
+        <Modal title={t('connection:clientUpgrade.failed')} onClose={() => setUpgradeError(null)}>
+          <p className="error-text" role="alert">
+            {upgradeError}
+          </p>
+        </Modal>
+      )}
+      {syncing && syncSides && (
+        <SyncDialog
+          name={syncing.name}
+          computerName={syncing.device.name}
+          sides={syncSides}
+          close={() => setSyncing(null)}
+        />
+      )}
       {state.setupToken && (
         <SetupTokenDialog
           result={state.setupToken}

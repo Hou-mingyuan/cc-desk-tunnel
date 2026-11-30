@@ -15,7 +15,7 @@ import { quotas } from '../src/claude.ts';
 import { createProxyServer, upgradeHeld } from '../src/server.ts';
 import { SessionStore } from '../src/store.ts';
 import { serviceVersion } from '../src/updates.ts';
-import { textOf } from '../src/errors.ts';
+import { zhOf } from './fixtures/zh.ts';
 
 const token = 'offline-test-' + randomUUID();
 // One computer unless a test is about several.
@@ -106,6 +106,163 @@ async function fixture(t: TestContext, stepMs = 2, graceMs?: number) {
   }
   return { directory, server, url, clients, connect, create };
 }
+
+test('a plugin added while the service runs hears of a wait, its end and the end of the run', async (t) => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const sessionId = await f.create(client);
+  const root = join(f.directory, 'plugins', 't.log');
+  mkdirSync(join(root, 'hooks'), { recursive: true });
+  writeFileSync(
+    join(root, 'log.mjs'),
+    "import { readFileSync, writeFileSync } from 'node:fs';\n" +
+      'const event = JSON.parse(readFileSync(0, "utf8"));\n' +
+      'writeFileSync(`${process.env.CLAUDE_PLUGIN_DATA}/${event.hook_event_name}`, JSON.stringify(event));\n',
+  );
+  const log = [
+    {
+      hooks: [
+        { type: 'command', command: process.execPath, args: ['${CLAUDE_PLUGIN_ROOT}/log.mjs'] },
+      ],
+    },
+  ];
+  writeFileSync(
+    join(root, 'hooks', 'hooks.json'),
+    JSON.stringify({ hooks: { ApprovalRequested: log, WaitResolved: log, RunEnded: log } }),
+  );
+  // The directory is read once its changes have settled.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const heard = async (name: string) => {
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+      try {
+        return JSON.parse(readFileSync(join(f.directory, 'plugin-data', 't.log', name), 'utf8'));
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+    throw new Error(`The plugin did not hear ${name}`);
+  };
+  await client.request({ type: 'message.send', sessionId, text: '试试', scenario: 'tool' });
+  const asked = await client.event('approval.requested');
+  assert.ok(asked.type === 'session.event' && asked.event.payload.type === 'approval.requested');
+  const { runId, payload } = asked.event;
+  const waiting = await heard('ApprovalRequested');
+  assert.equal(waiting.version, 1);
+  assert.equal(waiting.session_title, '中文会话');
+  assert.equal(waiting.device.name, device.name);
+  assert.equal(waiting.tool_name, 'PowerShell');
+  assert.equal(waiting.wait_id, payload.approvalId);
+  await client.request({
+    type: 'approval.reply',
+    sessionId,
+    runId,
+    approvalId: payload.approvalId,
+    allowed: false,
+  });
+  const resolved = await heard('WaitResolved');
+  assert.deepEqual([resolved.wait_id, resolved.allowed], [waiting.wait_id, false]);
+  assert.equal((await heard('RunEnded')).status, 'completed');
+});
+
+test('plugins hear nothing more of a session muted during its run, nor of one shown in a window in front; a copy is heard', async (t) => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const other = await f.connect();
+  const sessionId = await f.create(client);
+  const root = join(f.directory, 'plugins', 'heard');
+  mkdirSync(join(root, 'hooks'), { recursive: true });
+  writeFileSync(
+    join(root, 'log.mjs'),
+    "import { appendFileSync, readFileSync } from 'node:fs';\n" +
+      'const event = JSON.parse(readFileSync(0, "utf8"));\n' +
+      'appendFileSync(`${process.env.CLAUDE_PLUGIN_DATA}/heard`, `${event.hook_event_name}\\n`);\n',
+  );
+  const log = [
+    {
+      hooks: [
+        { type: 'command', command: process.execPath, args: ['${CLAUDE_PLUGIN_ROOT}/log.mjs'] },
+      ],
+    },
+  ];
+  writeFileSync(
+    join(root, 'hooks', 'hooks.json'),
+    JSON.stringify({ hooks: { ApprovalRequested: log, WaitResolved: log, RunEnded: log } }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const heard = () => {
+    try {
+      return readFileSync(join(f.directory, 'plugin-data', 'heard', 'heard'), 'utf8')
+        .split('\n')
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  // Waits for the lines expected, then a moment longer for any that should not come. Commands of events that come
+  // together run at once, so which writes first is not known.
+  const hears = async (expected: string[]) => {
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+      if (heard().length >= expected.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(heard().toSorted(), expected.toSorted());
+  };
+  const turn = async () => {
+    await client.request({ type: 'message.send', sessionId, text: '等待审批', scenario: 'tool' });
+    const asked = await client.event('approval.requested');
+    assert.ok(asked.type === 'session.event' && asked.event.payload.type === 'approval.requested');
+    return async () => {
+      await client.request({
+        type: 'approval.reply',
+        sessionId,
+        runId: asked.event.runId,
+        approvalId: (asked.event.payload as { approvalId: string }).approvalId,
+        allowed: false,
+      });
+      await client.wait(
+        (message) =>
+          message.type === 'session.event' &&
+          message.event.payload.type === 'run.status' &&
+          message.event.payload.status === 'completed',
+      );
+    };
+  };
+  // Muted while it waits: the wait plugins were told of is told to end, the end of the run is not.
+  let answer = await turn();
+  await hears(['ApprovalRequested']);
+  const muted = await client.request({ type: 'session.mute', sessionId, muted: true });
+  assert.ok(muted.type === 'response' && muted.ok);
+  // Every window is told.
+  await other.wait(
+    (message) =>
+      message.type === 'session.updated' &&
+      message.session.id === sessionId &&
+      message.session.muted === true,
+  );
+  await answer();
+  await hears(['ApprovalRequested', 'WaitResolved']);
+  const fork = await client.request({ type: 'session.fork', sessionId, title: '副本' });
+  assert.ok(fork.type === 'response' && fork.ok && fork.sessionId);
+  assert.equal(f.server.store.get(fork.sessionId).session.muted, undefined);
+  // Heard again, but shown in a window in front of the user.
+  await client.request({ type: 'session.mute', sessionId, muted: false });
+  assert.equal(f.server.store.get(sessionId).session.muted, undefined);
+  await other.request({ type: 'presence', sessionId });
+  answer = await turn();
+  await answer();
+  await hears(['ApprovalRequested', 'WaitResolved']);
+  await other.request({ type: 'presence', sessionId: null });
+  answer = await turn();
+  await answer();
+  await hears([
+    'ApprovalRequested',
+    'WaitResolved',
+    'ApprovalRequested',
+    'WaitResolved',
+    'RunEnded',
+  ]);
+});
 
 test('requires authentication, rejects wrong token/version/origin and accepts health', async (t) => {
   const f = await fixture(t);
@@ -347,7 +504,7 @@ test('another computer answers and stops a run; of two answers the first counts,
   assert.ok(first.type === 'response' && first.ok);
   const second = await owner.request({ ...reply, allowed: false });
   assert.ok(second.type === 'response' && !second.ok && second.code === 'approval_answered');
-  assert.match(second.message ?? '', /已经处理过了/);
+  assert.match(zhOf(second.phrase ?? second.message ?? ''), /已经处理过了/);
   const resolved = f.server.store
     .snapshot(sessionId)
     .events.filter((event) => event.payload.type === 'approval.resolved');
@@ -431,7 +588,7 @@ test('a computer that stays away longer than the grace has its run stopped; one 
   const stop = after.events.findLast((event) => event.payload.type === 'run.status')?.payload;
   assert.ok(stop?.type === 'run.status' && stop.status === 'cancelled');
   assert.equal(
-    stop.reason && textOf(stop.reason),
+    stop.reason && zhOf(stop.reason),
     '设备离线超过 0 秒，运行已停止；在途命令结果可能未知。',
   );
 
@@ -872,6 +1029,38 @@ test('session directory does not push history; switching subscribes to only the 
   );
 });
 
+test('a new session offers the models Claude Code last gave in any session, without counting as use', async (t) => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const first = await f.create(client);
+  const read = (sessionId: string) =>
+    f.server.store
+      .snapshot(sessionId)
+      .events.filter((event) => event.payload.type === 'native.capabilities')
+      .map((event) => event.payload);
+  // Nothing has been read yet: a new session holds no reading.
+  assert.deepEqual(read(first), []);
+  const capabilities = {
+    type: 'native.capabilities' as const,
+    models: [
+      {
+        value: 'default',
+        displayName: 'Default',
+        description: '推荐',
+        source: 'native' as const,
+        supportedEffortLevels: [],
+      },
+    ],
+    commands: [],
+    account: {},
+  };
+  f.server.store.append(first, randomUUID(), capabilities);
+  const second = await f.create(client);
+  assert.deepEqual(read(second), [capabilities]);
+  const { session } = f.server.store.get(second);
+  assert.equal(session.updatedAt, session.createdAt);
+});
+
 test('history is identical with negotiated compression and without compression', async (t) => {
   const f = await fixture(t);
   const owner = await f.connect();
@@ -1244,7 +1433,7 @@ test('an upgrade is held back only by what is at work, and says what that is', (
     false,
     false,
   );
-  const text = (words: ReturnType<typeof upgradeHeld>) => (words ? textOf(words) : '');
+  const text = (words: ReturnType<typeof upgradeHeld>) => (words ? zhOf(words) : '');
   assert.equal(
     text(held),
     '「在回答」「终端在跑」正在运行。升级会重启服务端并中断它们：等结束后再升级，或选择强行升级。',

@@ -126,6 +126,10 @@
       "title": "Tool search",
       "detail": "Looks up tool descriptions when needed; saves context with MCP servers"
     },
+    "todoTools": {
+      "title": "Task list",
+      "detail": "Claude lists the steps of multi-step work, shown above the message box"
+    },
     "enableArtifact": {
       "title": "Artifact pages",
       "detail": "Claude can publish documents and charts as pages on claude.ai"
@@ -192,6 +196,7 @@
     "sameVersion": "Client and server need the same version",
     "updatesFromService": "The server follows the release page; the client’s installer comes from the server it connects to, or from the GitHub release page if chosen on the sign-in page, checked before upgrading in place",
     "updatesManual": "The server follows the release page; on this system the client is upgraded by hand: download the installer of the server’s version and install it over the old one",
+    "updatesFromGithub": "The server follows the release page; the client downloads the server’s version from GitHub releases, checks it, replaces the app and reopens, from the workbench’s Update menu or the sign-in page",
     "releases": "Open the release page",
     "noUpdates": "No update actions available",
     "troubleshoot": "Troubleshooting",
@@ -217,7 +222,7 @@
     },
     "notifications": {
       "name": "Notifications",
-      "words": "alert done failed approval question scheduled task connection sound"
+      "words": "alert done failed approval question scheduled task connection sound mute push plugin phone"
     },
     "shortcuts": {
       "name": "Shortcuts",
@@ -234,6 +239,10 @@
     "web": {
       "name": "Browser access",
       "words": "web page certificate domain two-step verification reverse proxy browser sign-in"
+    },
+    "plugins": {
+      "name": "Plugins",
+      "words": "plugins notifications push events hooks"
     },
     "account": {
       "name": "Account and quota",
@@ -292,7 +301,7 @@
       "detail": "The connection to the service dropped unexpectedly"
     },
     "heading": "Notifications",
-    "intro": "While the window is in the tray or in the background, system notifications tell you what you need to know; clicking one goes back to its session. The session you’re looking at isn’t notified again.",
+    "intro": "While the window isn’t in front, system notifications tell you what you need to know; clicking one goes back to its session. Plugins can push to your phone too. The session you’re looking at raises neither.",
     "enabled": "Turn on notifications",
     "enabledDetail": "Off, neither system notifications nor the notification list get anything",
     "sound": "Sound",
@@ -300,7 +309,22 @@
     "which": "What to notify about",
     "testTitle": "Test notification",
     "testBody": "Notifications work.",
-    "test": "Send a test notification"
+    "test": "Send a test notification",
+    "here": "On this device",
+    "push": {
+      "heading": "Push to your phone and other devices",
+      "intro": "Sent by the service’s plugins, shared by every device.",
+      "none": "No push plugin yet. A plugin can push approvals, questions and finished tasks to your phone.",
+      "manage": "Manage plugins",
+      "events": "Pushes: {{events}}",
+      "noEvents": "All events are off"
+    },
+    "muted": {
+      "heading": "Muted sessions",
+      "intro": "These sessions notify and push nothing, on every device.",
+      "none": "None. Mute a session from its menu.",
+      "unmute": "Unmute"
+    }
   },
   "simulation": {
     "cli": "The offline simulation has no Claude Code settings; connect to a remote proxy to change them here.",
@@ -426,7 +450,12 @@
     "saved": "Saved; takes effect from the next run",
     "intro": "The user-level CLAUDE.md of Claude Code in the cloud, read by every session on this service from the next run. The user level doesn’t read AGENTS.md, and the CLAUDE.md and AGENTS.md in projects on your computer aren’t read automatically either; ask Claude to read them when needed.",
     "placeholder": "For example: reply in English; write commit messages in English.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "project": {
+      "title": "The project’s instructions and skills",
+      "detail": "A project’s CLAUDE.md, skills and the like are on your computer, and Claude Code on the server doesn’t load them by itself. Synced to the server, they take effect from the next message.",
+      "run": "Sync “{{name}}”…"
+    }
   },
   "web": {
     "credential": "Service token",
@@ -509,6 +538,55 @@
     "lastActive": "Last active {{time}}",
     "revokeOf": "Sign out {{name}}",
     "forwardedBy": "The latest request with a client IP came from {{address}}, which isn’t in the list above. Add it only once you’re sure it is your reverse proxy; don’t add addresses you don’t recognize."
+  },
+  "plugins": {
+    "intro": "Plugins run on the server. When an event happens, such as an approval being needed, a turn ending or a computer going online or offline, the server runs the plugin’s commands, for example to push a notification to your phone.",
+    "empty": "No plugins yet. Put a plugin’s folder in the plugins folder of the server’s data directory, and it shows up here a moment later.",
+    "enable": "Enable {{title}}",
+    "version": "Version {{version}}",
+    "author": "By {{name}}",
+    "failed": "The last run didn’t succeed ({{time}}). See the log below.",
+    "show": "Show",
+    "hide": "Hide",
+    "settings": "Settings",
+    "secretSet": "Set. Leave empty to keep it",
+    "unset": "Not set",
+    "clearValue": "Clear",
+    "try": {
+      "running": "Running…",
+      "button": "Try"
+    },
+    "log": {
+      "heading": "Log",
+      "empty": "No runs yet.",
+      "refresh": "Refresh",
+      "clear": "Clear",
+      "trial": "Try",
+      "ms": "{{ms, number}} ms",
+      "result": {
+        "ok": "Succeeded",
+        "failed": "Failed",
+        "failedCode": "Failed, exit code {{code}}",
+        "timeout": "Timed out",
+        "unstarted": "Didn’t start"
+      }
+    },
+    "event": {
+      "ApprovalRequested": "Approval needed",
+      "QuestionAsked": "Claude asks a question",
+      "TerminalWaiting": "Terminal waiting",
+      "WaitResolved": "Wait resolved",
+      "BackgroundOnly": "Only background tasks left",
+      "RunError": "Run error",
+      "RunEnded": "Turn ended",
+      "DeviceOnline": "Computer online",
+      "DeviceOffline": "Computer offline"
+    },
+    "events": {
+      "heading": "Events",
+      "intro": "A plugin no longer runs for an event switched off. Try runs it once on an example, just as when the event really happens.",
+      "on": "Run on {{event}}"
+    }
   },
   "proxy": {
     "domainFirst": "Fill in the access domain before making the proxy configuration.",

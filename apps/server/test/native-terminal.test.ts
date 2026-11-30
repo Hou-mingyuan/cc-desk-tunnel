@@ -12,13 +12,13 @@ import { nativeContext } from '../src/claude.ts';
 import { SessionStore } from '../src/store.ts';
 import { NativeLogin, parseAccountStatus } from '../src/native-account.ts';
 import { loginExpiryWarnings } from '../src/login-expiry.ts';
-import { textOf } from '../src/errors.ts';
 import type { TerminalSpawner } from '../src/native-terminal.ts';
 import type { Session, TerminalActivity } from '@cc-desk-tunnel/protocol';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { zhOf } from './fixtures/zh.ts';
 
 function fixture(screen?: { detached: () => void }, status?: (activity: TerminalActivity) => void) {
   let onData!: (text: string) => void, onExit!: (event: { exitCode: number }) => void;
@@ -237,7 +237,19 @@ test('a terminal never passes for an SDK process, whatever the service inherited
     { executable: 'claude', environment: { CLAUDE_AGENT_SDK_VERSION: '0.3.286' } },
     { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_AGENT_SDK_CLIENT_APP: 'x', LANG: 'C.UTF-8' },
   );
-  assert.deepEqual(Object.keys(env).sort(), ['LANG', 'TERM']);
+  assert.deepEqual(Object.keys(env).sort(), ['CLAUDE_CODE_ENABLE_TODO_TOOLS', 'LANG', 'TERM']);
+});
+
+test("a terminal's CLI keeps its task list unless the service's own environment says otherwise", () => {
+  assert.equal(
+    terminalEnvironment({ executable: 'claude' }, {}).CLAUDE_CODE_ENABLE_TODO_TOOLS,
+    '1',
+  );
+  assert.equal(
+    terminalEnvironment({ executable: 'claude' }, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '0' })
+      .CLAUDE_CODE_ENABLE_TODO_TOOLS,
+    '0',
+  );
 });
 
 test("a terminal's CLI finds the session's ssh before the service's", () => {
@@ -401,13 +413,13 @@ test('a sign-in about to end is told in the conversation once a day, from ten da
   assert.equal(warn(undefined, now), null);
   const soon = warn('2026-11-15T00:00:00Z', now);
   assert.equal(
-    soon && textOf(soon),
+    soon && zhOf(soon),
     'Claude Code 的登录约 5 天后到期（2026-11-15），到期后要在“账号与额度”里重新登录。',
   );
   assert.equal(warn('2026-11-15T00:00:00Z', now + 3_600_000), null, 'once a day');
   const ended = warn('2026-11-09T00:00:00Z', now + 86_400_000);
   assert.equal(
-    ended && textOf(ended),
+    ended && zhOf(ended),
     'Claude Code 的登录可能已经到期（2026-11-09）；如果请求开始失败，请在“账号与额度”里重新登录。',
   );
 });
