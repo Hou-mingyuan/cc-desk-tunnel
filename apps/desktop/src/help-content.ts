@@ -15,6 +15,7 @@ import {
   MonitorSmartphone,
   Moon,
   Network,
+  Waypoints,
   NotebookPen,
   Plug,
   Rocket,
@@ -94,7 +95,9 @@ export type Figure =
   | 'export'
   | 'folders'
   | 'tasks'
-  | 'notify';
+  | 'notify'
+  | 'forward'
+  | 'forward-request';
 export type Article = {
   id: string;
   group: GroupId;
@@ -327,6 +330,8 @@ const shapes: ArticleShape[] = [
       {
         kind: 'list',
         key: 'list1',
+        since: '0.3.23',
+        news: true,
       },
       {
         kind: 'figure',
@@ -337,11 +342,14 @@ const shapes: ArticleShape[] = [
         kind: 'callout',
         key: 'note1',
         tone: 'note',
+        since: '0.3.23',
+        news: true,
       },
       {
         kind: 'figure',
         name: 'safety-approval',
         key: 'safety',
+        since: '0.3.23',
       },
       {
         kind: 'callout',
@@ -480,6 +488,33 @@ const shapes: ArticleShape[] = [
     ],
     related: ['devices', 'always-online', 'approval'],
   },
+  // Sources: mcp (claude mcp add, --transport http, --scope user)
+  {
+    id: 'forwards',
+    group: 'devices',
+    icon: Waypoints,
+    since: '0.3.23',
+    blocks: [
+      { kind: 'p', key: 'p1' },
+      { kind: 'figure', name: 'forward' },
+      { kind: 'steps', key: 'steps1', targets: [{ settings: 'forwards' }, null, null] },
+      { kind: 'heading', id: 'claude' },
+      { kind: 'p', key: 'p2' },
+      { kind: 'figure', name: 'forward-request' },
+      { kind: 'prompts', key: 'prompts1' },
+      { kind: 'heading', id: 'ccdt' },
+      { kind: 'code', key: 'code1' },
+      { kind: 'p', key: 'p3' },
+      { kind: 'list', key: 'list1' },
+      { kind: 'callout', key: 'note1', tone: 'note' },
+      { kind: 'heading', id: 'mcp' },
+      { kind: 'p', key: 'p4' },
+      { kind: 'code', key: 'code2' },
+      { kind: 'prompts', key: 'prompts2' },
+      { kind: 'callout', key: 'note2', tone: 'note' },
+    ],
+    related: ['remote-ops', 'always-online', 'safety'],
+  },
   {
     id: 'always-online',
     group: 'devices',
@@ -534,6 +569,8 @@ const shapes: ArticleShape[] = [
       {
         kind: 'list',
         key: 'list1',
+        since: '0.3.23',
+        news: true,
       },
     ],
     related: ['approval', 'devices', 'safety'],
@@ -1212,7 +1249,7 @@ const shapes: ArticleShape[] = [
       { kind: 'list', key: 'list1' },
       { kind: 'heading', id: 'push', since: '0.3.23' },
       { kind: 'p', key: 'p1', since: '0.3.23' },
-      { kind: 'heading', id: 'mute', since: '0.3.23' },
+      { kind: 'heading', id: 'mute', since: '0.3.23', news: true },
       { kind: 'figure', name: 'notify', since: '0.3.23' },
       { kind: 'list', key: 'list2', since: '0.3.23' },
       {

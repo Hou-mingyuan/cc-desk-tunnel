@@ -1004,8 +1004,15 @@ export const authSchema = z
 // Which of the user's computers the connection is from, named by `auth.deviceName`. It follows `auth` as a
 // frame of its own because the frame of `auth` has to stay what every version reads.
 // The system is not the page's to say: the desktop's main process writes it into the frame on its way out.
+// `forwardConsent`: the connection puts the forwards Claude requests to its user (`forward.request`), as the desktop
+// client does; the desktop's main process writes it as it does the system.
 export const deviceIdentitySchema = z
-  .object({ type: z.literal('device'), id, platform: devicePlatformSchema.optional() })
+  .object({
+    type: z.literal('device'),
+    id,
+    platform: devicePlatformSchema.optional(),
+    forwardConsent: z.literal(true).optional(),
+  })
   .strict();
 // The client is closing the connection on purpose. Without it a connection that ends is taken for a fault on
 // the way, and what the device was running is kept for it to come back to.
@@ -1017,6 +1024,36 @@ export const historyControlSchema = z
     requestId: id,
   })
   .strict();
+// A forward is the device's: a TCP port on the service's loopback whose connections the device joins to an address
+// it keeps to itself, for Claude and the service's other programs to reach a service of the user's computer or
+// network. The service knows a forward by its ID and port alone.
+export const forwardIdSchema = z.string().regex(/^[a-z0-9]{1,16}$/);
+export const forwardPortSchema = z.number().int().min(1024).max(65535);
+export const MAX_FORWARDS = 32;
+// Sent by the connection that carries the device's commands once its channel is ready, and again whenever the user
+// changes the forwards: the whole list each time, an empty one when forwarding is off.
+export const forwardOfferSchema = z
+  .object({
+    type: z.literal('forward.offer'),
+    forwards: z
+      .array(z.object({ id: forwardIdSchema, port: forwardPortSchema }).strict())
+      .max(MAX_FORWARDS),
+  })
+  .strict();
+export type ForwardOffer = z.infer<typeof forwardOfferSchema>;
+// The user's answer to a `forward.request`, from the connection it was put to. Once the user agreed, the forward is
+// saved on the device and comes with its next `forward.offer`.
+export const forwardAnswerSchema = z
+  .object({ type: z.literal('forward.answer'), requestId: id, accepted: z.boolean() })
+  .strict();
+// What Claude asks the user's computer to forward: a port on the service's loopback and the address there it reaches.
+export const forwardRequestSchema = z.object({
+  port: forwardPortSchema,
+  target: z.string().trim().min(3).max(260),
+  name: z.string().trim().max(64),
+});
+export type ForwardRequest = z.infer<typeof forwardRequestSchema>;
+
 export const serverMessageSchema = z.discriminatedUnion('type', [
   ...pluginMessageSchemas,
   z.object({
@@ -1199,28 +1236,52 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   // The projects of all the user's computers, sent on signing in (`ready`) and to every window whenever they change.
   z.object({ type: z.literal('projects'), projects: z.array(projectSchema) }),
-  // The execution channel runs over connections the device opens to this same address. `secret` signs them
-  // in; it belongs to this connection alone and ends with it.
+  // The execution channel runs over a connection the device opens to this same address (`tunnelCarrierSchema`).
+  // `secret` signs it in; it belongs to this connection alone and ends with it.
   z.object({ type: z.literal('tunnel.offer'), connectionId: id, secret: tunnelSecret }),
-  // An SSH connection is waiting on the service: the device opens one connection for it and attaches it.
-  z.object({ type: z.literal('tunnel.open'), connectionId: id, channelId: id }),
   z.object({ type: z.literal('tunnel.ready'), connectionId: id }),
+  // How each forward the device offered (`forwardOfferSchema`) stands: listening on the service's loopback, or why not.
+  z.object({
+    type: z.literal('forward.state'),
+    forwards: z.array(
+      z.object({
+        id: forwardIdSchema,
+        port: forwardPortSchema,
+        state: z.enum(['open', 'taken', 'failed']),
+      }),
+    ),
+  }),
+  // Claude asks for a forward on this computer, from the session named: the connection that said `forwardConsent`
+  // shows it to the user and answers with `forward.answer`.
+  forwardRequestSchema.extend({
+    type: z.literal('forward.request'),
+    requestId: id,
+    session: z.object({ id, title: z.string().max(120) }).optional(),
+  }),
+  // A request no longer waits for an answer: Claude stopped waiting, or the time for it ran out.
+  z.object({ type: z.literal('forward.withdrawn'), requestId: id }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
 
-// The first and only text frame of a channel connection. Once the service has accepted it, every frame in
-// either direction is the bytes of one SSH connection, and closing the connection ends that one.
-export const tunnelAttachSchema = z
-  .object({
-    type: z.literal('tunnel.attach'),
-    connectionId: id,
-    channelId: id,
-    secret: tunnelSecret,
-  })
+// The first and only text frame of the connection that carries a device's execution channel. Once the service has
+// accepted it, its binary frames are an HTTP/2 connection (RFC 9113) in which the device is the server: each TCP
+// connection the service forwards to the device is a CONNECT stream (§8.5) to one of the targets below, so that
+// HTTP/2 carries their ends, resets and flow control as the standard says. A newer one replaces the one before.
+export const tunnelCarrierSchema = z
+  .object({ type: z.literal('tunnel.carrier'), connectionId: id, secret: tunnelSecret })
   .strict();
-export type TunnelAttach = z.infer<typeof tunnelAttachSchema>;
-// How a channel connection is closed when it could not be attached.
+export type TunnelCarrier = z.infer<typeof tunnelCarrierSchema>;
+// How a carrier is closed when it could not be attached.
 export const TUNNEL_CLOSE = { refused: 4001, unknown: 4004 } as const;
+// What a CONNECT stream names to reach the device's own SSH service: a name under `.invalid` (RFC 6761), which
+// the device maps to its target itself and no resolver ever looks up.
+export const TUNNEL_TARGETS = { ssh: 'ssh.invalid:22' } as const;
+// What a CONNECT stream names to reach a forward the device offered: its ID, which the device maps to the address
+// it keeps for it. The service never learns that address.
+export const forwardTarget = (id: string) => `${id}.forward.invalid:1`;
+// The HTTP/2 flow-control windows of a carrier: per stream, and for the connection as a whole. HTTP/2's own
+// default of 64 KiB would hold one stream to 64 KiB per round trip; these allow tens of MB/s at a few hundred ms.
+export const TUNNEL_WINDOWS = { stream: 8 << 20, connection: 32 << 20 } as const;
 
 // A connection for the file panel: signed in with the secret of the execution channel of the connection it
 // belongs to, it carries one SSH connection whose SFTP sessions reach the service's files and those of the

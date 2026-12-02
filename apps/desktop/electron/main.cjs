@@ -563,6 +563,36 @@ handle('workspace:remove', async (event, directory) => {
     await rmdir(path.dirname(target));
   } catch {}
 });
+let unwatchForwards;
+// The user's forwards (forward-rules.mjs), for the settings page and for the window that asks the user about one
+// Claude requests. The window hears of every change, made here or by ccdt.
+const forwardRules = async () =>
+  (await import(pathToFileURL(path.join(__dirname, 'proxy-bridge.mjs')).href)).forwardRules;
+let forwardsWatched;
+handle('forwards:load', async (_event, url) => {
+  const rules = await forwardRules();
+  forwardsWatched ??= rules.watchForwards(base, () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('forwards:changed');
+  });
+  return {
+    enabled: rules.readForwards(base).enabled,
+    forwards: rules.forwardsOf(base, String(url)),
+  };
+});
+handle('forwards:enable', async (_event, on) =>
+  (await forwardRules()).setForwarding(base, on === true),
+);
+handle('forwards:save', async (_event, url, forward) => {
+  const rules = await forwardRules();
+  const value = forward && typeof forward === 'object' ? forward : {};
+  return rules.saveForward(base, String(url), {
+    ...value,
+    id: value.id || rules.newForwardId(base, String(url), value.name),
+  });
+});
+handle('forwards:remove', async (_event, url, id) =>
+  (await forwardRules()).removeForward(base, String(url), String(id)),
+);
 handle('proxy:connect', async (event, config) => {
   if (!config || typeof config.url !== 'string' || typeof config.fingerprint !== 'string')
     throw new Error('Invalid proxy configuration');
@@ -571,7 +601,7 @@ handle('proxy:connect', async (event, config) => {
   bridge = null;
   await previous?.close();
   if (generation !== connectionGeneration) throw new Error('Connection cancelled');
-  const { openProxyBridge } = await import(
+  const { openProxyBridge, forwardRules: rules } = await import(
     pathToFileURL(path.join(__dirname, 'proxy-bridge.mjs')).href
   );
   const vendor =
@@ -580,6 +610,7 @@ handle('proxy:connect', async (event, config) => {
       ? path.join(process.resourcesPath, 'vendor')
       : path.join(__dirname, '../vendor'));
   const openssh = process.env.PROXY_OPENSSH_DIR ?? path.join(vendor, 'openssh');
+  const id = connectionId;
   const powershell = app.isPackaged ? path.join(vendor, 'pwsh/pwsh.exe') : 'pwsh.exe';
   const connection = await openProxyBridge(
     config,
@@ -594,6 +625,18 @@ handle('proxy:connect', async (event, config) => {
       log,
       // The system's proxy settings (manual, script or automatic detection) as Chromium reads them.
       resolveProxy: (url) => session.defaultSession.resolveProxy(url),
+      // The user's forwards for this service, while forwarding is on (see forward-rules.mjs).
+      forwards: () => rules.offeredFor(base, config.url),
+      // This window asks the user about the forwards Claude requests.
+      forwardConsent: true,
+      carrying: (on) => {
+        if (!id) return;
+        try {
+          connections.carrying(base, id, config.url, on);
+        } catch (error) {
+          log(`Could not mark the execution channel ${on ? 'up' : 'down'}: ${error.message}`);
+        }
+      },
     },
     () => {
       if (bridge !== connection) return;
@@ -608,6 +651,11 @@ handle('proxy:connect', async (event, config) => {
   }
   bridge = lastBridge = connection;
   keepAwake(true);
+  // Changed here or by ccdt, the forwards are offered again.
+  unwatchForwards?.();
+  unwatchForwards = rules.watchForwards(base, () => {
+    if (bridge === connection) connection.offerForwards();
+  });
   return { url: bridge.url };
 });
 // A service older than this client refuses it at sign-in; it is asked to upgrade over a connection of its own.

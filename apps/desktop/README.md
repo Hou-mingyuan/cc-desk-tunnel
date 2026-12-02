@@ -49,13 +49,13 @@ npm.cmd run package:windows
 
 源码调试用 `npm run prepare:windows` 下载校验官方组件到被忽略的 `vendor/`：独立官方 OpenSSH 10.0.0.0p2-Preview（当前已测试用户模式的固定版本，并非声称最新稳定）。正式发行包自带独立 PowerShell，不依赖系统 sshd 服务，不更改用户原有 OpenSSH；SHA256 与来源在脚本中，保留组件许可证。
 
-Electron 选择“远程代理”，输入可信 WSS 地址、代理 token；自签证书填写 SHA256 指纹，可信域名证书将指纹留空使用 CA / 有效期 / 主机名验证。不需要 Ubuntu SSH 账号。主进程完成 TLS 身份验证后才发送 token，收到本次连接的通道密钥后生成临时 SSH key / host key，启动环回 sshd；服务端每要一条执行通道，主进程就另开一条到同一地址的连接并接到本机 sshd 上，Linux 探测成功才进入工作区。
+Electron 选择“远程代理”，输入可信 WSS 地址、代理 token；自签证书填写 SHA256 指纹，可信域名证书将指纹留空使用 CA / 有效期 / 主机名验证。不需要 Ubuntu SSH 账号。主进程完成 TLS 身份验证后才发送 token，收到本次连接的通道密钥后生成临时 SSH key / host key，启动环回 sshd；主进程另开一条到同一地址的承载连接，服务端的每条 SSH 连接是其上的一个 HTTP/2 CONNECT 流，接到本机 sshd 上；Linux 探测成功才进入工作区。
 
 连接跟随 Windows 的系统代理设置（手动、脚本或自动检测，由 Electron 按目标地址解析）：设置里给出 HTTP 代理时，控制连接、执行通道和安装包下载都经它的 CONNECT 隧道到达服务端，证书校验与直连时相同，代理只转发密文；没有代理、目标被设置排除或只给出 SOCKS 代理时直接连接。不支持需要账号密码的代理。
 
 `prepare-ssh.ps1` 显式以 UTF-8 输出连接 JSON，与主进程的解码方式一致，不受 Windows 当前控制台代码页影响；组件宿主把随包 PowerShell 的完整路径放进环境变量 `CC_DESK_TUNNEL_PWSH`，主进程把定时任务文件的位置放进 `CC_DESK_TUNNEL_SCHEDULES`，找到 Git for Windows 时把它的 Git Bash 放进 `CC_DESK_TUNNEL_BASH`（`electron/git-bash.mjs`：先看安装程序记下的位置，再看 PATH 上 git 旁边，最后是默认安装位置；不取 WindowsApps 或 System32 里启动 WSL 的 bash.exe），本机 SSH 服务执行的每条命令都能读到；服务端的提示词只写变量名。命令的 `PATH` 由 sshd 按系统设置重建，不继承，所以不靠它。
 
-`component-host.ps1` 用 Windows 原生 Job Object 管理 sshd 及子进程。每次连接使用随机回环端口和独立临时配置 / 主机与登录密钥。正常断连、关闭应用、组件启动失败会结束进程并删除临时目录；客户端异常退出也会回收监听。操作系统强杀整棵进程树可能绕过文件清理，留下不可再用于登录的临时文件，崩溃残留清理待后续处理。不安装、保留任何项目系统服务，不修改注册表、默认 shell / 终端或防火墙。
+`component-host.ps1` 用 Windows 原生 Job Object 管理 sshd 及子进程。每次连接使用随机回环端口和独立临时配置；主机与登录密钥在程序运行期间按服务沿用（断线重连后，服务端为设备挂起的命令仍能登录），程序重启后重新生成。正常断连、关闭应用、组件启动失败会结束进程并删除临时目录；客户端异常退出也会回收监听。操作系统强杀整棵进程树可能绕过文件清理，留下不可再用于登录的临时文件，由之后第一次连接在后台清掉（超过十分钟、不再被任何进程使用的）。不安装、保留任何项目系统服务，不修改注册表、默认 shell / 终端或防火墙。
 
 已实测关闭项目组件会终止在途 SSH 命令及其子进程；已经发生的副作用不能撤销。停止单个 Claude 轮次不关闭整个连接，仍不能承诺该轮已发出的 SSH 命令都立即终止。
 
@@ -96,7 +96,7 @@ Electron 选择“远程代理”，输入可信 WSS 地址、代理 token；自
 | `electron/connect-errors.mjs` | 连接失败时给用户的说明：按系统错误码、TLS 错误和组件的输出区分原因，第一行是原因，其后是该检查的地方 |
 | `electron/git-branch.cjs` | 从仓库文件读出项目当前所在的分支，不依赖本机安装 git |
 | `electron/client-log.cjs` | 连接日志：每次连接的建立、断开与原因，写在用户配置目录的 `logs/` 下，不含凭据和内容 |
-| `electron/proxy-bridge.mjs`、`windows-ssh.mjs`、`tunnel-channels.mjs` | 主进程连接桥：校验服务证书后转发 WSS；启动本机 sshd；按服务端的要求另开到同一地址的连接作为执行通道，接到本机 sshd 上 |
+| `electron/proxy-bridge.mjs`、`windows-ssh.mjs`、`tunnel-carrier.mjs` | 主进程连接桥：校验服务证书后转发 WSS；启动本机 sshd；另开一条到同一地址的承载连接，其上每个 HTTP/2 CONNECT 流接到本机 sshd |
 | `electron/files.mjs` | 文件面板的主进程部分：本机文件与 SFTP 同一套操作（列目录、读、建、改名、删除），ssh2 客户端经 `files.attach` 连接取得服务端与其他设备的 SFTP；传输（并行分块、同名时替换 / 跳过 / 续传、取消保留已写部分、两台远端之间经临时文件）；项目的 git 改动 |
 | `electron/system-proxy.mjs` | 读出系统代理中的 HTTP 代理，并经它建立到服务端的 TCP 连接 |
 | `electron/prepare-ssh.ps1`、`component-host.ps1` | 生成临时 SSH 配置；用 Job Object 托管 sshd |

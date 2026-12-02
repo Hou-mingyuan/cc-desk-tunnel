@@ -7,10 +7,20 @@ import { connect } from 'node:tls';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { WebSocket, WebSocketServer, createWebSocketStream } from 'ws';
-import { serverMessageSchema, MAX_FRAME_BYTES } from '@cc-desk-tunnel/protocol';
+import {
+  serverMessageSchema,
+  MAX_FRAME_BYTES,
+  TUNNEL_TARGETS,
+  forwardTarget,
+} from '@cc-desk-tunnel/protocol';
+import { parseTarget } from './forward-rules.mjs';
+
+// The user's forwards as this computer keeps them, for the main process: in a package the ESM modules are this
+// bundle, so it reaches them through here (see stageDesktop in scripts/package-desktop.mjs).
+export * as forwardRules from './forward-rules.mjs';
 import { startWindowsSsh } from './windows-ssh.mjs';
 import { startPosixSsh } from './posix-ssh.mjs';
-import { openChannels } from './tunnel-channels.mjs';
+import { openCarrier } from './tunnel-carrier.mjs';
 import { httpProxy, openSocket } from './system-proxy.mjs';
 import { channelFailure, controlFailure, passing } from './connect-errors.mjs';
 import { cancelled } from './release-download.mjs';
@@ -24,6 +34,11 @@ export { failureText, followLanguage, say, t } from './words.mjs';
 // The SSH service of a connection. The two are started and closed alike and give the same credentials; what
 // is behind them differs with the system: see each module.
 export const startLocalSsh = process.platform === 'win32' ? startWindowsSsh : startPosixSsh;
+// The SSH service's keys for each service, by its address, kept while the program runs. A connection that breaks is
+// followed by a new one, with an SSH service of its own; new keys there would turn away the commands Claude began
+// in between, which the service held for the computer's return, as ssh read the key it signs in with and the host
+// key it expects when it started. They stay in memory, as they stayed in each connection's folder until it ended.
+const keptKeys = new Map();
 
 export function certificateMatches(observed, trusted) {
   if (typeof trusted !== 'string' || typeof observed !== 'string') return false;
@@ -67,6 +82,9 @@ export async function connectService(address, config, resolveProxy, route) {
   return connect({
     socket,
     servername: isIP(address.hostname) ? undefined : address.hostname,
+    // The name the certificate is checked against, an address too. Without it Node takes the host the socket was
+    // opened to: "localhost" for an address, the proxy's name through a proxy.
+    host: address.hostname,
     ...controlTlsOptions(config),
   });
 }
@@ -119,6 +137,31 @@ export async function openProxyBridge(
   controlTlsOptions(config);
   const waits = connectionWaits(config.waits);
   const log = binaries.log ?? (() => {});
+  // Told `true` once the execution channel is ready, and `false` when the connection ends after that.
+  const carrying = binaries.carrying ?? (() => {});
+  let carried = false;
+  // The forwards this connection offers, by the target a stream names: `binaries.forwards()` gives them, each an
+  // ID, a port on the service's loopback and the address here it reaches, while forwarding is on. A program that
+  // gives none (a command of ccdt) offers nothing. Offered once the channel is ready, and again by `offerForwards`.
+  let reachable = new Map();
+  function offerForwards() {
+    if (!binaries.forwards || !carried || pair?.remote.readyState !== WebSocket.OPEN) return;
+    const forwards = binaries.forwards();
+    reachable = new Map(
+      forwards.flatMap((forward) => {
+        const target = parseTarget(forward.target);
+        return target ? [[forwardTarget(forward.id), target]] : [];
+      }),
+    );
+    pair.remote.send(
+      JSON.stringify({
+        type: 'forward.offer',
+        forwards: forwards
+          .filter((forward) => reachable.has(forwardTarget(forward.id)))
+          .map(({ id, port }) => ({ id, port })),
+      }),
+    );
+  }
   const heartbeatMs = binaries.heartbeatMs ?? 15000;
   const nonce = randomBytes(32).toString('hex');
   const server = createServer();
@@ -194,8 +237,8 @@ export async function openProxyBridge(
         ),
       waits.ready,
     );
-    // One more connection to the service, for one SSH connection. It is checked like the control connection
-    // before anything is sent on it.
+    // One more connection to the service, for the carrier of the execution channel or for the file panel. It is
+    // checked like the control connection before anything is sent on it.
     function dialChannel() {
       return new Promise((resolve, reject) => {
         const channel = new WebSocket(address, {
@@ -284,9 +327,12 @@ export async function openProxyBridge(
           token = String(message.token);
         }
         // The system this computer runs is said here, not by the page. Windows is what none means.
+        // So is whether it puts the forwards Claude requests to its user: the desktop client's window does.
         if (message.type === 'device') {
           delete message.platform;
+          delete message.forwardConsent;
           if (process.platform !== 'win32') message.platform = process.platform;
+          if (binaries.forwardConsent) message.forwardConsent = true;
         }
         if (verified && remote.readyState === WebSocket.OPEN) remote.send(JSON.stringify(message));
         else queue.push(JSON.stringify(message));
@@ -323,18 +369,24 @@ export async function openProxyBridge(
           current.controller.signal,
           fail,
           waits.ssh,
+          keptKeys.get(address.href),
         )
           .then((ssh) => {
             current.ssh = ssh;
+            if (ssh.keys) keptKeys.set(address.href, ssh.keys);
             if (closed || remote.readyState !== WebSocket.OPEN) return;
-            current.channels = openChannels(message, ssh.port, dialChannel, fail);
+            current.channels = openCarrier(
+              message,
+              (authority) =>
+                authority === TUNNEL_TARGETS.ssh
+                  ? { host: '127.0.0.1', port: ssh.port }
+                  : reachable.get(authority),
+              dialChannel,
+              fail,
+            );
             remote.send(JSON.stringify(ssh.credentials));
           })
           .catch((error) => fail(error.phrase ?? error.message));
-      } else if (message.type === 'tunnel.open') {
-        // Only ever follows the credentials, which are sent once the channels can be opened.
-        if (message.connectionId === nativeReady?.connectionId)
-          current.channels?.open(message.channelId);
       } else if (
         message.type === 'ready' &&
         message.adapter === 'claude-code' &&
@@ -352,6 +404,9 @@ export async function openProxyBridge(
           `Connected as ${message.connectionId.slice(0, 8)} to service ${nativeReady.version ?? 'of unknown version'}; commands can run.`,
         );
         if (local.readyState === WebSocket.OPEN) local.send(JSON.stringify(nativeReady));
+        carried = true;
+        carrying(true);
+        offerForwards();
       } else if (local.readyState === WebSocket.OPEN) {
         if (message.type === 'ready') clearTimeout(timer);
         local.send(raw.toString('utf8'));
@@ -397,6 +452,7 @@ export async function openProxyBridge(
         });
       remote?.terminate();
       await pair?.preparing;
+      if (carried) carrying((carried = false));
       pair?.channels?.close();
       for (const channel of pair?.files ?? []) channel.terminate();
       await pair?.ssh?.close();
@@ -537,5 +593,9 @@ export async function openProxyBridge(
     webUrl: () => (closed ? null : webUrl),
     // The installer the service last announced, if any.
     release: () => release,
+    // The SSH connections the execution channel's carrier holds now.
+    carried: () => pair?.channels?.size ?? 0,
+    // The user changed the forwards, or turned forwarding on or off: the service is told the new list.
+    offerForwards,
   };
 }

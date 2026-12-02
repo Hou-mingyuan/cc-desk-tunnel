@@ -22,6 +22,8 @@ curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/
 
 脚本从发布页下载这个系统的包，按发布页的 `SHA256SUMS` 校验后，运行包里的安装脚本。Windows 上运行命令的窗口装完就能用 `ccdt`；macOS、Linux 上 `~/.local/bin` 不在 PATH 里时，安装脚本把它写进 shell 的配置文件（zsh 为 `~/.zshrc`，bash 为 `~/.bashrc`，macOS 的 bash 为 `~/.bash_profile`，其他为 `~/.profile`），新开的终端窗口就能用。
 
+安全软件把这一行命令判为可疑脚本时，可以先把脚本下载下来看过再运行，或按下面的[手动安装](#手动安装)，见[杀毒软件与 SmartScreen](troubleshooting.md#杀毒软件与-smartscreen)。
+
 `ccdt` 要与服务端**同一版本**。脚本默认装最新的正式版；服务端是别的版本时，先指定版本再运行，例如：
 
 ```powershell
@@ -122,7 +124,7 @@ ccdt login
 
 `ccdt online` 不开终端，只让这台电脑在线：登录服务端、启动本机的 SSH 服务和执行通道，然后一直等着，断线自动重连（间隔逐渐拉长，最长一分钟），按 Ctrl+C 结束。它在线期间，你的会话（图形客户端、浏览器或别处的 `ccdt` 里的）都能让 Claude 在这台电脑上执行命令，与图形客户端开着时相同；凭据被拒或版本不一致时它会退出。
 
-它在线时，在这台电脑上打开 `ccdt` 会话不再自己启动 SSH 服务，直接用它的执行通道，所以进入得更快；它中途退出了，打开着的终端在几秒内自动换成自己的通道，Claude Code 照常运行。
+同一台电脑对同一服务端只用一条执行通道，图形客户端优先，其次 `ccdt online`：它们连着时，在这台电脑上打开 `ccdt` 会话不再自己启动 SSH 服务，直接用它们的通道，所以进入得更快；图形客户端开着时 `ccdt online` 也只登录不开通道。持有通道的一方中途退出了，其余的在几秒内自动换成自己的通道，Claude Code 照常运行。
 
 适合没有图形界面的服务器：登录一次后让它在后台运行。
 
@@ -152,6 +154,19 @@ WantedBy=default.target
 # Windows：不留窗口地运行，注销前一直在线
 Start-Process ccdt -ArgumentList online -WindowStyle Hidden
 ```
+
+## 端口转发
+
+让服务器上的程序（包括 Claude）经服务器回环上的端口，访问这台电脑能到达的地址，比如本机的开发服务器或局域网里的数据库。规则保存在这台电脑，与图形客户端设置里的“端口转发”是同一份，按服务端分开；由持有执行通道的程序（图形客户端或 `ccdt online`）登记，随它启停。总开关默认关闭。
+
+```bash
+ccdt forward                                  # 列出规则和总开关
+ccdt forward add 8080 127.0.0.1:3000 web      # 服务器 127.0.0.1:8080 → 本机 127.0.0.1:3000
+ccdt forward on                               # 打开；off 关闭
+ccdt forward remove web                       # 按名称或端口删除
+```
+
+添加和打开要在终端里由人确认，从脚本或经 ssh 调用会被拒绝。Claude 要转发时在服务器上运行 `forward`，由用户在图形客户端的弹窗里同意，见帮助里的“端口转发”。
 
 ## 供程序和其他 agent 使用
 
