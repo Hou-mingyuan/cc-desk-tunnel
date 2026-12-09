@@ -13,6 +13,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, TUNNEL_CLOSE, TUNNEL_TARGETS } from '@cc-desk-tunnel/protocol';
 import { createProxyServer } from '../src/server.ts';
 import { accept, playDevice } from './fixtures/carrier.ts';
+import { take, until } from './fixtures/wait.ts';
 import { forwardSocket } from '../src/forward-command.ts';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -48,14 +49,7 @@ async function fixture(t: TestContext, pairMs = 5000) {
     const control = await socket();
     const messages: Message[] = [];
     control.on('message', (raw) => messages.push(JSON.parse(raw.toString())));
-    async function next(type: string) {
-      for (let attempt = 0; attempt < 600; attempt++) {
-        const index = messages.findIndex((message) => message.type === type);
-        if (index >= 0) return messages.splice(index, 1)[0]!;
-        await delay(5);
-      }
-      throw new Error(`No ${type}: ${JSON.stringify(messages)}`);
-    }
+    const next = (type: string) => take(messages, (message) => message.type === type, type);
     control.send(
       JSON.stringify({
         type: 'auth',
@@ -127,13 +121,11 @@ async function fixture(t: TestContext, pairMs = 5000) {
 function collect(socket: Socket) {
   const chunks: Buffer[] = [];
   socket.on('data', (chunk) => chunks.push(chunk));
-  return async (length: number) => {
-    for (let attempt = 0; Buffer.concat(chunks).length < length; attempt++) {
-      assert.ok(attempt < 600, `received ${Buffer.concat(chunks).length} of ${length} bytes`);
-      await delay(5);
-    }
-    return Buffer.concat(chunks);
-  };
+  return (length: number) =>
+    until(
+      () => Buffer.concat(chunks).length >= length && Buffer.concat(chunks),
+      () => `${length} bytes; received ${Buffer.concat(chunks).length}`,
+    );
 }
 // A connection that is reset is closed all the same; `once` would take the error before its close for a failure.
 const ended = (socket: Socket) =>
@@ -262,15 +254,10 @@ test('the tunnel ends with its control connection: carrier, SSH connections, por
   assert.equal(error.code, 'ECONNREFUSED');
   // The secret died with the tunnel.
   assert.equal(await f.closeCode(device.carrier().socket), TUNNEL_CLOSE.unknown);
-  for (let attempt = 0; ; attempt++) {
-    try {
-      readFileSync(join(f.directory, 'connections', device.connectionId, 'identity'));
-    } catch {
-      break;
-    }
-    assert.ok(attempt < 200, 'credentials were left behind');
-    await delay(10);
-  }
+  await until(
+    () => !existsSync(join(f.directory, 'connections', device.connectionId, 'identity')),
+    'the credentials to be removed',
+  );
   // The next device is welcome once the first is gone.
   await f.device();
 });
@@ -291,14 +278,14 @@ test('two devices are online at once, each with an execution channel of its own'
   );
   // Sessions reach either by a host name of its own, the start of its ID where its name has none to give.
   const list = join(f.directory, 'devices', 'list');
-  const lines = async (count: number) => {
-    for (let attempt = 0; attempt < 600; attempt++) {
-      const text = existsSync(list) ? readFileSync(list, 'utf8') : '';
-      if (text.split('\n').filter(Boolean).length === count) return text;
-      await delay(5);
-    }
-    throw new Error(`devices/list: ${readFileSync(list, 'utf8')}`);
-  };
+  const lines = (count: number) =>
+    until(
+      () => {
+        const text = existsSync(list) ? readFileSync(list, 'utf8') : '';
+        return text.split('\n').filter(Boolean).length === count && text;
+      },
+      () => `${count} lines in devices/list: ${readFileSync(list, 'utf8')}`,
+    );
   const both = await lines(2);
   assert.match(
     both,
@@ -340,17 +327,15 @@ test('forwards are offered by the connection that carries the device’s command
   assert.equal(await f.closeCode(viewer.control), 4002);
   // The device leaving takes its forwards along.
   device.control.close();
-  for (let attempt = 0; ; attempt++) {
+  await until(async () => {
     const tried = connect(port, '127.0.0.1');
     const outcome = await new Promise<string>((resolve) => {
       tried.once('connect', () => resolve('connected'));
       tried.once('error', (error: NodeJS.ErrnoException) => resolve(error.code ?? 'error'));
     });
     tried.destroy();
-    if (outcome === 'ECONNREFUSED') break;
-    assert.ok(attempt < 100, 'the forward outlived its device');
-    await delay(20);
-  }
+    return outcome === 'ECONNREFUSED';
+  }, 'the forward to end with its device');
 });
 
 // Runs Claude's `forward` command against the service of `directory`, for a session the service does not know.
@@ -441,4 +426,56 @@ test('a forward request finds no one to ask on a computer without the desktop cl
   const usage = await forward(f.directory, 'web').done;
   assert.equal(usage.code, 2);
   assert.match(usage.stderr, /^Usage: forward/);
+});
+
+test('mcp.offer broadcasts devices[].mcps once the channel is ready and closes out-of-turn connections with 4002', async (t) => {
+  const f = await fixture(t);
+  const device = await f.device();
+
+  // A connection without a ready execution channel cannot offer MCP servers.
+  const unready = await f.signIn(false);
+  unready.control.send(JSON.stringify({ type: 'mcp.offer', servers: [] }));
+  assert.equal(await f.closeCode(unready.control), 4002);
+
+  // Ready carrier connection reports MCP summaries -> broadcast in `devices` with server-assigned `ccName`.
+  const viewer = await f.signIn(false);
+  const offered = [
+    { name: 'playwright', transport: 'stdio', state: 'ready', tools: 8 },
+    { name: 'legacy-sse', transport: 'sse', state: 'idle' },
+  ];
+  device.control.send(JSON.stringify({ type: 'mcp.offer', servers: offered }));
+  const nextDevices = async () =>
+    (await viewer.next('devices')) as unknown as {
+      devices: Array<{
+        id: string;
+        mcps?: Array<{
+          name: string;
+          transport: string;
+          state: string;
+          tools?: number;
+          ccName?: string;
+        }>;
+      }>;
+    };
+  let announced;
+  for (let i = 0; i < 5; i++) {
+    announced = await nextDevices();
+    if (announced.devices.find((item) => item.id === device.deviceId)?.mcps) break;
+  }
+  const announcedDevice = announced?.devices.find((item) => item.id === device.deviceId);
+  assert.equal(announcedDevice?.mcps?.length, 2);
+  const [firstMcp, secondMcp] = announcedDevice?.mcps ?? [];
+  assert.match(firstMcp?.ccName ?? '', /^pc-[a-f0-9]{6}-playwright$/);
+  const prefix = (firstMcp?.ccName ?? '').slice(0, -'-playwright'.length);
+  assert.equal(secondMcp?.ccName, `${prefix}-legacy-sse`);
+  assert.deepEqual(
+    announcedDevice?.mcps?.map(({ ccName: _ccName, ...rest }) => rest),
+    offered,
+  );
+
+  // Clearing the offered MCP list updates `devices` and omits `mcps`.
+  device.control.send(JSON.stringify({ type: 'mcp.offer', servers: [] }));
+  const cleared = await nextDevices();
+  const clearedDevice = cleared.devices.find((item) => item.id === device.deviceId);
+  assert.equal(clearedDevice?.mcps, undefined);
 });

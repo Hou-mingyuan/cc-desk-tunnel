@@ -23,6 +23,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import http2 from 'node:http2';
+import { until } from './fixtures/wait.ts';
 import { TUNNEL_TARGETS, forwardTarget } from '@cc-desk-tunnel/protocol';
 import { accept, playDevice } from './fixtures/carrier.ts';
 import type { TestContext } from 'node:test';
@@ -127,6 +128,11 @@ test('context names the hosts of the device as plain SSH aliases without inventi
     /the project directory is "device:\/\/nas\/share\/x"/,
   );
   assert.match(prompt, /CC_DESK_TUNNEL_SCHEDULES/);
+  // A file elsewhere is named after its host, as scp writes it, for the user's client to open it there.
+  assert.match(
+    prompt,
+    /by its host and a colon before the path, as scp writes it \(device-<name>:<path>, server:<path>\)/,
+  );
   // ccdt's device has no file of scheduled prompts, and the same words hold for it.
   assert.match(
     prompt,
@@ -403,23 +409,18 @@ test('an SSH connection is one CONNECT stream to the SSH service, joined byte fo
     fromSsh.update(chunk);
     fromSshBytes += chunk.length;
   });
-  for (let attempt = 0; fromSshBytes < 16; attempt++) {
-    assert.ok(attempt < 300);
-    await delay(10);
-  }
+  await until(() => fromSshBytes >= 16, 'the SSH greeting');
   assert.equal(head.toString(), 'SSH-2.0-client\r\n');
   // Well beyond every window on the way, so that flow control in both directions is exercised.
   const outbound = randomBytes(24 * 1024 * 1024);
   const inbound = randomBytes(24 * 1024 * 1024);
   ssh.write(outbound);
   stream.write(inbound);
-  for (
-    let attempt = 0;
-    fromSshBytes < 16 + outbound.length || received().length < inbound.length;
-  ) {
-    assert.ok(attempt++ < 3000, 'transfer stalled');
-    await delay(10);
-  }
+  await until(
+    () => fromSshBytes >= 16 + outbound.length && received().length >= inbound.length,
+    () => `the transfer; ${fromSshBytes} and ${received().length} bytes have arrived`,
+    30_000,
+  );
   const expected = createHash('sha256').update('SSH-2.0-client\r\n').update(outbound);
   assert.equal(fromSsh.digest('hex'), expected.digest('hex'));
   assert.equal(received().equals(inbound), true);
@@ -441,10 +442,7 @@ test('concurrent SSH connections are each a stream of their own', async (t) => {
     }),
   );
   assert.deepEqual([...heard].sort(), sockets.map((_, index) => `connection ${index}\n`).sort());
-  for (let attempt = 0; outputs.some((output) => !output().length); attempt++) {
-    assert.ok(attempt < 500);
-    await delay(10);
-  }
+  await until(() => outputs.every((output) => output().length > 0), 'every echo');
   outputs.forEach((output, index) =>
     assert.equal(output().toString(), `echo connection ${index}\n`),
   );
@@ -545,10 +543,10 @@ test('more SSH connections than may wait at once are dropped instead of queued',
     void closed(socket).then(() => (done = true));
     return () => done;
   });
-  for (let attempt = 0; dropped.filter((done) => done()).length < 8; attempt++) {
-    assert.ok(attempt < 300, 'connections beyond the limit were kept');
-    await delay(10);
-  }
+  await until(
+    () => dropped.filter((done) => done()).length >= 8,
+    'the connections beyond the limit to be dropped',
+  );
   await delay(100);
   assert.equal(dropped.filter((done) => done()).length, 8);
   // Those kept go on the carrier when it comes.
@@ -705,6 +703,12 @@ test('every session knows what else CC Desk Tunnel lets it do, and its help wher
       prompt,
       /forward asks the user for a new one, which they approve on that computer/,
     );
+    assert.match(prompt, /Do not count on a process outliving the ssh command that started it/);
+    assert.match(
+      prompt,
+      /Start anything that needs to stay running on a computer.*with the services command, run here as it is and not over ssh \(services --help tells how; --on picks the computer\).*run services wait <name> as a background Bash task/,
+    );
+    assert.match(prompt, /local MCP servers configured on this session's computer.*ccdt mcp/);
     // The server is a place to work as well, not only somewhere the project is not; a change to a project on a
     // computer is still done only there.
     assert.match(
@@ -875,4 +879,69 @@ test('forwards end with the tunnel', async (t) => {
   assert.equal(error.code, 'ECONNREFUSED');
   // Offered after its end, nothing opens.
   assert.deepEqual(await h.tunnel.offer([{ id: 'web', port }]), []);
+});
+
+test('a door exposes a fixed loopback mcpPort with a short away-hold and independent MCP target', async (t) => {
+  const first = await harness(t);
+  const directory = mkdtempSync(join(tmpdir(), 'claude-door-mcp-'));
+  const door = new Door({ holdMs: 2000, mcpHoldMs: 180 }, directory, randomUUID());
+  await door.start();
+  t.after(async () => {
+    await door.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  assert.ok(door.mcpPort > 0);
+  const credentials = (name: string) => ({
+    type: 'tunnel.credentials' as const,
+    connectionId: randomUUID(),
+    username: 'tester',
+    hostPublicKey: `ssh-ed25519 ${name}`,
+    privateKey: `private ${name}\n`,
+    shells: ['pwsh' as const],
+  });
+  first.tunnel.credentials = credentials('first');
+  door.use(first.tunnel);
+  const firstCarrier = await first.carrier();
+
+  // Traffic arriving on Door.mcpPort reaches the carrier with TUNNEL_TARGETS.mcp, and a client closing its
+  // HTTP socket cleanly (`end()`) resets the device-side CONNECT stream promptly so MCP cancellations fire.
+  const conn = connect(door.mcpPort, '127.0.0.1');
+  const arrival = await firstCarrier.next();
+  assert.equal(arrival.headers[':authority'], TUNNEL_TARGETS.mcp);
+  const reached = accept(arrival.stream);
+  conn.write('hello-mcp');
+  assert.equal(((await once(reached, 'data')) as [Buffer])[0].toString(), 'hello-mcp');
+  const closeBegan = Date.now();
+  const streamClosed = once(reached, 'close');
+  conn.end();
+  await streamClosed;
+  assert.ok(
+    Date.now() - closeBegan < 1000,
+    'expected MCP stream to close promptly on client end()',
+  );
+
+  // While the device is away, MCP connections wait briefly and succeed if the next tunnel arrives in time.
+  door.use(undefined);
+  const waiting = connect(door.mcpPort, '127.0.0.1');
+  await once(waiting, 'connect');
+  await delay(40);
+  const second = await harness(t);
+  second.tunnel.credentials = credentials('second');
+  door.use(second.tunnel);
+  const secondCarrier = await second.carrier();
+  const resumed = await secondCarrier.next();
+  assert.equal(resumed.headers[':authority'], TUNNEL_TARGETS.mcp);
+  const resumedStream = accept(resumed.stream);
+  waiting.write('after-reconnect');
+  assert.equal(((await once(resumedStream, 'data')) as [Buffer])[0].toString(), 'after-reconnect');
+  waiting.destroy();
+
+  // If the device stays away longer than `mcpHoldMs`, MCP connections fail fast (much sooner than `holdMs`).
+  door.use(undefined);
+  const lost = connect(door.mcpPort, '127.0.0.1');
+  await once(lost, 'connect');
+  const began = Date.now();
+  await closed(lost);
+  const elapsed = Date.now() - began;
+  assert.ok(elapsed >= 120 && elapsed < 1000, `expected fast mcpHoldMs timeout, got ${elapsed}ms`);
 });

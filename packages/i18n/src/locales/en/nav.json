@@ -62,6 +62,10 @@
     "openWith": "Open the file panel ({{hint}})",
     "closeWith": "Close the file panel ({{hint}})"
   },
+  "bg": {
+    "open": "Background tasks",
+    "close": "Close background tasks"
+  },
   "notice": {
     "kind": {
       "done": "Done",
@@ -77,9 +81,14 @@
     "clear": "Clear",
     "none": "No notifications",
     "taskDone": "Task done",
+    "terminalWaiting": "Terminal waiting for you",
     "question": "Claude has a question for you",
     "approval": "Waiting for approval",
     "taskFailed": "Task failed",
+    "mcpFailed": "MCP “{{name}}” failed",
+    "bgFailed": "Background service “{{name}}” exited",
+    "bgFailedCode": "Exit code {{code}}",
+    "bgFailedSession": "{{title}} · exit code {{code}}",
     "failedBody": "{{title}}: {{error}}",
     "disconnected": "Connection lost",
     "scheduleNotSent": "Scheduled task not sent",
@@ -121,5 +130,11 @@
   },
   "mute": "Mute",
   "unmute": "Unmute",
-  "muted": "Muted"
+  "muted": "Muted",
+  "deviceActions": "Computer actions · {{name}}",
+  "quietThisDevice": "Don’t notify here",
+  "unquietThisDevice": "Notify here again",
+  "deviceQuiet": "Not notifying for “{{name}}” here; click to resume",
+  "quietDevice": "Don’t notify for “{{name}}” here",
+  "unquietDevice": "Notify for “{{name}}” here"
 }

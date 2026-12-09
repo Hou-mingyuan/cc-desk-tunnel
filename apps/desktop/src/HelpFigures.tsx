@@ -1,7 +1,9 @@
 import {
+  Activity,
   ArrowRight,
   Bell,
   BellOff,
+  Blocks,
   Bot,
   Brain,
   FileText,
@@ -9,6 +11,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleCheck,
   Code2,
   Copy,
   Eye,
@@ -17,9 +20,11 @@ import {
   Laptop,
   Monitor,
   Plus,
+  RotateCw,
   Server,
   ShieldAlert,
   Smartphone,
+  Square,
   SquareTerminal,
   Timer,
   X,
@@ -388,6 +393,132 @@ export default function Figure({
           </div>
         </div>
       );
+    // Claude on the server calling local MCP servers hosted by this computer's client over the channel.
+    case 'mcp':
+      return (
+        <div className="fig fig-sync" aria-hidden="true">
+          <div className="fig-sync-side server">
+            <p>
+              <Server /> {t('help:figures.mcp.server')}
+            </p>
+            <ul className="fig-files">
+              <li>
+                <Bot />
+                <span>{t('help:figures.mcp.session')}</span>
+              </li>
+            </ul>
+            <small>{t('help:figures.mcp.auto')}</small>
+          </div>
+          <div className="fig-sync-arrow">
+            <ArrowRight />
+            <span>{t('help:figures.mcp.channel')}</span>
+          </div>
+          <div className="fig-sync-side">
+            <p>
+              <Laptop /> {browser ? other : here}
+            </p>
+            <ul className="fig-files">
+              <li>
+                <Blocks />
+                <code>playwright</code>
+              </li>
+              <li>
+                <Globe />
+                <code>figma</code>
+              </li>
+            </ul>
+            <small>{t('help:figures.mcp.hosted')}</small>
+          </div>
+        </div>
+      );
+    // Long-lived background services started by Claude with `services` and held directly by this computer's client.
+    case 'bg-services':
+      return (
+        <div className="fig fig-sync" aria-hidden="true">
+          <div className="fig-sync-side server">
+            <p>
+              <Server /> {t('help:figures.bg.server')}
+            </p>
+            <ul className="fig-files">
+              <li>
+                <SquareTerminal />
+                <code>services run · services log</code>
+              </li>
+            </ul>
+            <small>{t('help:figures.bg.session')}</small>
+          </div>
+          <div className="fig-sync-arrow">
+            <ArrowRight />
+            <span>{t('help:figures.bg.channel')}</span>
+          </div>
+          <div className="fig-sync-side">
+            <p>
+              <Laptop /> {browser ? other : here}
+            </p>
+            <ul className="fig-files">
+              <li>
+                <Activity />
+                <code>dev-web</code>
+              </li>
+              <li>
+                <Code2 />
+                <code>tsc-watch</code>
+              </li>
+            </ul>
+            <small>{t('help:figures.bg.held')}</small>
+          </div>
+        </div>
+      );
+    case 'bg-panel':
+      return (
+        <div className="fig fig-bg-panel" aria-hidden="true">
+          <div className="fig-bg-head">
+            <span className="file-place-only">
+              <SquareTerminal />
+              {t('files:bg.title')}
+            </span>
+            <span className="fig-bg-entry fig-pulse">
+              <SquareTerminal />
+              <i className="panel-count-badge">1</i>
+            </span>
+          </div>
+          <div className="fig-bg-cols">
+            <div className="fig-bg-list">
+              <div className="bg-group-head">
+                <Laptop />
+                <span>{browser ? other : t('files:place.local')}</span>
+              </div>
+              <div className="file-row bg-row selected">
+                <span className="bg-status-dot running" />
+                <span className="file-name bg-row-name">dev-web</span>
+                <span className="bg-row-time">{t('common:span.minutes', { m: 3, s: 12 })}</span>
+              </div>
+              <div className="file-row bg-row">
+                <CircleCheck className="bg-status-icon ok" />
+                <span className="file-name bg-row-name">build</span>
+                <span className="bg-row-time">{t('common:ago.minutes', { n: 2 })}</span>
+              </div>
+            </div>
+            <div className="fig-bg-detail">
+              <div className="fig-bg-detail-head">
+                <span className="bg-status-dot running" />
+                <strong>dev-web</strong>
+                <span className="grow" />
+                <Square />
+                {!browser && <RotateCw />}
+              </div>
+              <div className="bg-command-bar">
+                <span className="bg-shell-tag">pwsh</span>
+                <code className="bg-command-text">npm run dev</code>
+                <Copy className="fig-bg-copy" />
+              </div>
+              <pre className="fig-bg-log">
+                {'VITE v6.0  ready in 140 ms\nLocal:   http://localhost:5173/'}
+              </pre>
+            </div>
+          </div>
+        </div>
+      );
     case 'notify':
       return (
         <div className="fig fig-notify" aria-hidden="true">
@@ -408,6 +539,17 @@ export default function Figure({
             <ArrowRight className="fig-notify-arrow" />
             <span className="fig-notify-to">
               <X /> {t('help:figures.notify.nothing')}
+            </span>
+          </div>
+          <div className="fig-notify-row quiet">
+            <span>
+              <ChevronDown />
+              <span className="fig-notify-name">{other}</span>
+              <BellOff className="fig-notify-bell" />
+            </span>
+            <ArrowRight className="fig-notify-arrow" />
+            <span className="fig-notify-to">
+              <Smartphone /> {t('help:figures.notify.deviceQuietTo')}
             </span>
           </div>
           <div className="fig-notify-row quiet">

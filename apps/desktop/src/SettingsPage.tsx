@@ -6,6 +6,7 @@ import { languageChoices, languageNames } from '@cc-desk-tunnel/i18n';
 import {
   ArrowLeft,
   Bell,
+  Blocks,
   Cable,
   FileText,
   Globe,
@@ -28,7 +29,8 @@ import type { ConnectedDevice, ProxyClient } from './client.ts';
 import WebAccessSettings from './WebAccessSettings.tsx';
 import InstallAppSettings from './InstallAppSettings.tsx';
 import type { ConnectionForm } from './LoginPage.tsx';
-import { connectionWaits, setPrefs, themes, usePrefs, waitRange } from './prefs.ts';
+import { connectionWaits, setPrefs, setQuietDevice, themes, usePrefs, waitRange } from './prefs.ts';
+import { knownDevices } from './device.ts';
 import { viewModes } from './transcriptView.ts';
 import type { NotifyKind } from './prefs.ts';
 import { waitFields } from './setting-fields.ts';
@@ -44,6 +46,7 @@ import { useShared } from './shared.ts';
 import type { Account } from './shared.ts';
 import ShellSettings from './ShellSettings.tsx';
 import ForwardSettings from './ForwardSettings.tsx';
+import McpSettings, { DeviceMcpSettings } from './McpSettings.tsx';
 import ShortcutSettings from './ShortcutSettings.tsx';
 import HelpLink from './HelpLink.tsx';
 import { IconButton, Page, PageHelp, Row, SettingsHeading, Switch } from './ui.tsx';
@@ -54,6 +57,7 @@ export type Section =
   | 'appearance'
   | 'connection'
   | 'forwards'
+  | 'mcp'
   | 'notifications'
   | 'shortcuts'
   | 'context'
@@ -74,6 +78,7 @@ export const sections: { id: Section; group: Group; icon: typeof Bell }[] = [
   { id: 'appearance', group: 'local', icon: Palette },
   { id: 'connection', group: 'local', icon: Cable },
   { id: 'forwards', group: 'local', icon: Waypoints },
+  { id: 'mcp', group: 'local', icon: Blocks },
   { id: 'notifications', group: 'local', icon: Bell },
   { id: 'shortcuts', group: 'local', icon: Keyboard },
   { id: 'context', group: 'server', icon: Hourglass },
@@ -86,13 +91,18 @@ export const sections: { id: Section; group: Group; icon: typeof Bell }[] = [
   { id: 'install', group: 'other', icon: Smartphone },
   { id: 'about', group: 'other', icon: Info },
 ];
-export const sectionName = (t: T, id: Section) => t(`settings:section.${id}.name`);
+const groupOrder: Record<Group, number> = { local: 0, server: 1, claude: 2, other: 3 };
+export const sectionName = (t: T, id: Section, browser = false) =>
+  browser && id === 'mcp'
+    ? t('settings:section.mcpBrowser.name')
+    : t(`settings:section.${id}.name`);
 const sectionWords = (t: T, id: Section) => t(`settings:section.${id}.words`);
 // The heading of the settings guide (help-content.ts) that tells about a page.
 // The help each settings page's "?" opens: the article on what its settings are for.
 const pageHelp: Partial<Record<Section, string>> = {
   connection: 'execution#waits',
   forwards: 'forwards',
+  mcp: 'mcp',
   notifications: 'background',
   shortcuts: 'conversation',
   context: 'context',
@@ -549,9 +559,13 @@ function General({
 }) {
   const t = useT();
   const [closeToTray, setCloseToTray] = useState<boolean | null>(null);
+  const [allowBg, setAllowBg] = useState<boolean | null>(null);
   const { bypassPermissions } = usePrefs();
   useEffect(() => {
-    void window.desktop?.windowSettings().then((values) => setCloseToTray(values.closeToTray));
+    void window.desktop?.windowSettings().then((values) => {
+      setCloseToTray(values.closeToTray);
+      setAllowBg(values.allowBackgroundServices !== false);
+    });
   }, []);
   return (
     <Page title={sectionName(t, 'general')} intro={localScope(t, browser)}>
@@ -571,6 +585,20 @@ function General({
                 onChange={(value) => {
                   setCloseToTray(value);
                   void window.desktop!.setWindowSettings({ closeToTray: value });
+                }}
+              />
+            </Row>
+          </div>
+          <h2 className="page-heading">{t('settings:bg.heading')}</h2>
+          <div className="card">
+            <Row title={t('settings:bg.allow')} help="bg-services#control">
+              <Switch
+                label={t('settings:bg.allow')}
+                checked={allowBg ?? true}
+                disabled={allowBg === null}
+                onChange={(value) => {
+                  setAllowBg(value);
+                  void window.desktop!.setWindowSettings({ allowBackgroundServices: value });
                 }}
               />
             </Row>
@@ -715,6 +743,7 @@ const sessionEvents = new Set<string>([
   'ApprovalRequested',
   'QuestionAsked',
   'TerminalWaiting',
+  'TerminalTurnEnded',
   'BackgroundOnly',
   'RunError',
   'RunEnded',
@@ -777,6 +806,7 @@ function Notices({
           </Row>
         ))}
       </div>
+      {server && <QuietDevices client={client} browser={browser} disabled={!notify.enabled} />}
       {window.desktop && (
         <button
           type="button"
@@ -801,6 +831,61 @@ function Notices({
         </>
       )}
     </Page>
+  );
+}
+function QuietDevices({
+  client,
+  browser,
+  disabled,
+}: {
+  client: ProxyClient;
+  browser: boolean;
+  disabled: boolean;
+}) {
+  const t = useT();
+  const { notify } = usePrefs();
+  const { device, devices, sessions, projects, serverDeviceId } = useSyncExternalStore(
+    client.subscribe,
+    client.getSnapshot,
+  );
+  const list = knownDevices(t, {
+    here: device,
+    devices,
+    sessions,
+    projects,
+    serverDeviceId,
+    browser,
+  });
+  return (
+    <>
+      <SettingsHeading help="background#quiet-devices">
+        {t('settings:notify.devices.heading')}
+      </SettingsHeading>
+      <p className="muted page-section-note">{t('settings:notify.devices.intro')}</p>
+      {list.length === 0 && <p className="muted">{t('settings:notify.devices.none')}</p>}
+      <div className="card" hidden={list.length === 0}>
+        {list.map((entry) => {
+          const title = entry.here
+            ? t('settings:notify.devices.thisComputer', { name: entry.name })
+            : entry.name;
+          const quiet = notify.quietDevices.includes(entry.id);
+          return (
+            <Row
+              key={entry.id}
+              title={title}
+              detail={entry.online ? t('nav:online') : t('nav:offline')}
+            >
+              <Switch
+                label={t('settings:notify.devices.switch', { name: title })}
+                checked={!quiet}
+                disabled={disabled}
+                onChange={(on) => setQuietDevice(entry.id, !on)}
+              />
+            </Row>
+          );
+        })}
+      </div>
+    </>
   );
 }
 function PushPlugins({
@@ -1077,10 +1162,20 @@ export default function SettingsPage({
   const shown = sections
     .map((item) => {
       const usage = browser && item.id === 'account';
+      const browserMcp = browser && item.id === 'mcp';
       return {
         ...item,
-        name: usage ? t('settings:section.usage.name') : sectionName(t, item.id),
-        words: usage ? t('settings:section.usage.words') : sectionWords(t, item.id),
+        group: browserMcp ? ('server' as Group) : item.group,
+        name: usage
+          ? t('settings:section.usage.name')
+          : browserMcp
+            ? t('settings:section.mcpBrowser.name')
+            : sectionName(t, item.id),
+        words: usage
+          ? t('settings:section.usage.words')
+          : browserMcp
+            ? t('settings:section.mcpBrowser.words')
+            : sectionWords(t, item.id),
       };
     })
     .filter(
@@ -1088,6 +1183,7 @@ export default function SettingsPage({
         (!back || item.group === 'local') &&
         (item.id !== 'connection' || window.desktop) &&
         (item.id !== 'forwards' || (!!window.desktop?.forwards && native && !back)) &&
+        (item.id !== 'mcp' || ((!!window.desktop?.mcp || !!browser) && native && !back)) &&
         (item.id !== 'install' ||
           (browser && /Android.*Mobile|iPhone|iPod/i.test(navigator.userAgent))) &&
         (!browser || !['context', 'claude', 'instructions'].includes(item.id)) &&
@@ -1096,7 +1192,17 @@ export default function SettingsPage({
         (item.id !== 'shell' || (native && !browser && !!here && platformOf(here) === 'win32')) &&
         (item.id !== 'web' || native || browser) &&
         `${item.name} ${item.words}`.toLowerCase().includes(term),
-    );
+    )
+    .sort((a, b) => {
+      const byGroup = groupOrder[a.group] - groupOrder[b.group];
+      if (byGroup !== 0) return byGroup;
+      // In browser/mobile mode the read-only MCP view lives at the end of the server group.
+      if (browser && a.group === 'server') {
+        if (a.id === 'mcp') return 1;
+        if (b.id === 'mcp') return -1;
+      }
+      return 0;
+    });
   return (
     <>
       <aside className="sidebar">
@@ -1198,6 +1304,16 @@ export default function SettingsPage({
             <Page title={sectionName(t, 'forwards')} intro={t('settings:forwards.scope')}>
               <ForwardSettings client={client} url={form.url} />
             </Page>
+          ) : section === 'mcp' ? (
+            browser ? (
+              <Page title={sectionName(t, 'mcp', true)} intro={t('settings:mcp.readonlyScope')}>
+                <DeviceMcpSettings client={client} />
+              </Page>
+            ) : (
+              <Page title={sectionName(t, 'mcp')} intro={t('settings:mcp.scope')}>
+                <McpSettings client={client} url={form.url} />
+              </Page>
+            )
           ) : section === 'notifications' ? (
             <Notices client={client} plugins={plugins} browser={browser} server={!back} go={go} />
           ) : section === 'shortcuts' ? (

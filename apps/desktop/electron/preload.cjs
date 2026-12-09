@@ -103,11 +103,38 @@ contextBridge.exposeInMainWorld('desktop', {
       return () => ipcRenderer.removeListener('forwards:changed', listener);
     },
   },
+  mcp: {
+    load: (url) => invoke('mcp:load', url),
+    save: (url, name, server) => invoke('mcp:save', url, name, server),
+    previewJson: (text, singleName) => invoke('mcp:preview', text, singleName),
+    importJson: (url, text, singleName) => invoke('mcp:import', url, text, singleName),
+    setOpen: (url, name, open) => invoke('mcp:open', url, name, open),
+    remove: (name) => invoke('mcp:remove', name),
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('mcp:changed', listener);
+      return () => ipcRenderer.removeListener('mcp:changed', listener);
+    },
+    onFailed: (callback) => {
+      const listener = (_event, failureInfo) => callback(failureInfo);
+      ipcRenderer.on('mcp:failed', listener);
+      return () => ipcRenderer.removeListener('mcp:failed', listener);
+    },
+  },
+  bg: {
+    confirmLeave: () => invoke('bg:confirmLeave'),
+    onFailed: (callback) => {
+      const listener = (_event, failureInfo) => callback(failureInfo);
+      ipcRenderer.on('bg:failed', listener);
+      return () => ipcRenderer.removeListener('bg:failed', listener);
+    },
+  },
   windowSettings: () => invoke('window:settings'),
   setWindowSettings: (values) => invoke('window:settings:set', values),
   notify: (notice) => invoke('notify:show', notice),
   onNotifyClicked: (callback) => {
-    const listener = (_event, sessionId) => callback(sessionId);
+    const listener = (_event, sessionId, settingsSection, bgService) =>
+      callback(sessionId, settingsSection ?? null, bgService ?? null);
     ipcRenderer.on('notify:clicked', listener);
     return () => ipcRenderer.removeListener('notify:clicked', listener);
   },

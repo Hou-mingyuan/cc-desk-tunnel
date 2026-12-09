@@ -8,6 +8,8 @@ import { useT } from './i18n.ts';
 export const PageHelp = createContext<string | null>(null);
 
 // A settings page: its title, a line on what its settings apply to, and its sections.
+// On wide screens the help "?" sits beside the title and `actions` at the far right; on narrow screens
+// both share the explicit `.page-bar-actions` slot aligned with the mobile titlebar's right end.
 export function Page({
   title,
   label = title,
@@ -18,29 +20,24 @@ export function Page({
   title: string;
   label?: string;
   intro?: ReactNode;
-  // Beside the title, for what acts on the whole page.
+  // Beside the title on wide screens, and in the top bar's right slot on narrow screens.
   actions?: ReactNode;
   children?: ReactNode;
 }) {
   const help = useContext(PageHelp);
-  const heading = help ? (
-    <div className="page-title-row">
-      <h1 className="page-title">{title}</h1>
-      <HelpLink article={help} subject={title} />
-    </div>
-  ) : (
-    <h1 className="page-title">{title}</h1>
-  );
   return (
     <section className="page" aria-label={label}>
       <div className="page-body">
         {actions || help ? (
           <header className="page-header">
-            {heading}
-            {actions}
+            <h1 className="page-title">{title}</h1>
+            <div className="page-bar-actions">
+              {help && <HelpLink article={help} subject={title} />}
+              {actions && <div className="page-header-actions">{actions}</div>}
+            </div>
           </header>
         ) : (
-          heading
+          <h1 className="page-title">{title}</h1>
         )}
         {intro && <p className="muted page-intro">{intro}</p>}
         {children}
@@ -103,12 +100,14 @@ export function IconButton({
   children,
   disabled = false,
   className = '',
+  'aria-pressed': ariaPressed,
 }: {
   title: string;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
   disabled?: boolean;
   className?: string;
+  'aria-pressed'?: boolean;
 }) {
   return (
     <button
@@ -116,6 +115,7 @@ export function IconButton({
       type="button"
       title={title}
       aria-label={title}
+      aria-pressed={ariaPressed}
       onClick={onClick}
       disabled={disabled}
     >
@@ -265,7 +265,7 @@ export function Menu({
       }}
     >
       {heading && <p className="menu-heading">{heading}</p>}
-      {items.map((item) => (
+      {items.map((item, _index, all) => (
         <Fragment key={item.label}>
           {item.separated && <hr />}
           <button
@@ -280,7 +280,10 @@ export function Menu({
               item.run();
             }}
           >
-            {item.icon}
+            {item.icon ??
+              (all.some((entry) => entry.icon) ? (
+                <span className="menu-icon-spacer" aria-hidden="true" />
+              ) : null)}
             <span className="menu-label">
               {item.label}
               {item.detail && <small>{item.detail}</small>}

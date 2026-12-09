@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,11 +10,14 @@ import { readKeys } from './keys.mjs';
 import { pad, pick } from './picker.mjs';
 import { choices, entries, parse, readRemote, save, shown } from './settings.mjs';
 import { discard, protect, revealLater } from './secret.mjs';
-import { bundled, desktop, releasePage, version } from './runtime.mjs';
-import { relay } from './terminal.mjs';
+import { bundled, components, desktop, releasePage, version } from './runtime.mjs';
+import { relay, standby } from './terminal.mjs';
 import { offeredFor, watchForwards } from '../../desktop/electron/forward-rules.mjs';
+import { acquireMcpHub } from '../../desktop/electron/mcp-hub.mjs';
+import { BgServiceManager } from '../../desktop/electron/bg-manager.mjs';
 import { desktopCarries, markOnline, onlineAt, stayOnline } from './online.mjs';
 import { forwardCommand } from './forward.mjs';
+import { mcpCommand } from './mcp.mjs';
 import { FIRST_UPGRADABLE, download, install } from './upgrade.mjs';
 import { EXIT } from './agent.mjs';
 import { serveAcp } from './acp.mjs';
@@ -79,7 +82,7 @@ const when = (time) => {
 const using = (run) =>
   run.surface !== 'terminal'
     ? t('cli:using.window')
-    : t(`cli:using.${['working', 'waiting'].includes(run.activity) ? run.activity : 'idle'}`);
+    : `${t(`cli:using.${['working', 'waiting'].includes(run.activity) ? run.activity : 'idle'}`)}${run.holder ? ` · ${run.holder}` : ''}`;
 const status = (session) =>
   `${session.activeRun ? ` [${using(session.activeRun)}]` : ''}${session.muted ? ` ${dim(t('cli:sessions.muted'))}` : ''}`;
 
@@ -130,6 +133,23 @@ async function readLine(prompt, text = '') {
 
 // What a service is called here: the desktop client's name for the connection to it, else its host.
 const called = (server, names) => names.get(serviceKey(server.url)) ?? hostOf(server.url);
+// The service that ran this command through the execution channel, if any.
+const callerService = (env = process.env) => env.CC_DESK_TUNNEL_SERVICE?.trim() || undefined;
+
+// Resolves `--server <name>` to one signed-in service, or fails with why.
+function findServer(config, wanted, names = config.names()) {
+  if (!config.servers.length) throw new Error(t('cli:server.noneLogin'));
+  const found = config.find(wanted, names);
+  if (found.length > 1)
+    throw new Error(
+      t('cli:server.ambiguous', {
+        name: wanted,
+        found: found.map((other) => called(other, names)),
+      }),
+    );
+  if (!found.length) throw new Error(t('cli:server.unknown', { name: wanted }));
+  return found[0];
+}
 // The services signed in to, the one connected to last first, each line its name, when it was last used and its
 // address; the one used when none is named is marked.
 function serverLines(config, names) {
@@ -143,27 +163,20 @@ function serverLines(config, names) {
   };
 }
 
-// The service a command goes to: the one `--server` names, one chosen with -s, else the one connected to last. It is
+// The service a command goes to: the one `--server` names, one chosen with -s, else the service that ran this
+// command (`CC_DESK_TUNNEL_SERVICE`; fails if ccdt is not signed in to it), else the one connected to last. It is
 // chosen once and kept in `values`, for connecting again after a lost connection to go back to it.
-async function target(config, values) {
+export async function target(config, values, env = process.env) {
   if (!config.servers.length) {
-    if (values.server || !process.stdin.isTTY) throw new Error(t('cli:server.noneLogin'));
+    if (values.server || callerService(env) || !process.stdin.isTTY)
+      throw new Error(t('cli:server.noneLogin'));
     say(t('cli:server.noneFirst'));
     await login(config, values);
   }
   const names = config.names();
   let server = config.server();
   if (values.server) {
-    const found = config.find(values.server, names);
-    if (found.length > 1)
-      throw new Error(
-        t('cli:server.ambiguous', {
-          name: values.server,
-          found: found.map((other) => called(other, names)),
-        }),
-      );
-    if (!found.length) throw new Error(t('cli:server.unknown', { name: values.server }));
-    server = found[0];
+    server = findServer(config, values.server, names);
   } else if (values.select) {
     if (!process.stdin.isTTY) throw new Error(t('cli:server.pickNotTty'));
     const { servers, lines } = serverLines(config, names);
@@ -174,6 +187,15 @@ async function target(config, values) {
     });
     if (chosen === undefined) throw new Error(t('cli:cancelled'));
     server = servers[chosen];
+  } else {
+    const caller = callerService(env);
+    if (caller) {
+      server = config.server(caller);
+      if (!server)
+        throw new Error(
+          t('cli:server.callerNotSignedIn', { caller: called({ url: caller }, names) }),
+        );
+    }
   }
   values.server = server.url;
   values.select = false;
@@ -200,10 +222,19 @@ const onlinePath = (config) => join(config.paths.cli, 'online.json');
 // connected to it, or else `ccdt online`. One execution channel serves them all.
 const carriedHere = (config, url) =>
   desktopCarries(config.paths.desktop, url) || onlineAt(onlinePath(config), url);
-// A service connected to becomes the one used when none is named. The connection opens an execution channel for
-// Claude's commands as `tunnel` says, or a function of the service's address says; by default it does unless
-// another program of this computer carries them already (`carriedHere`).
-async function signIn(config, values, quiet = false, tunnel = undefined, forwards = undefined) {
+// A service connected to becomes the one used when none is named, unless this command came from a service through
+// the execution channel (`CC_DESK_TUNNEL_SERVICE`), in which case the user's default server stays untouched. The
+// connection opens an execution channel for Claude's commands as `tunnel` says, or a function of the service's
+// address says; by default it does unless another program of this computer carries them already (`carriedHere`).
+async function signIn(
+  config,
+  values,
+  quiet = false,
+  tunnel = undefined,
+  forwards = undefined,
+  mcp = { base: config.paths.desktop, eager: false },
+  bg = undefined,
+) {
   const server = await target(config, values);
   const token = credentials(server);
   if (!quiet) say(dim(t('cli:server.connecting', { name: called(server, config.names()) })));
@@ -213,13 +244,15 @@ async function signIn(config, values, quiet = false, tunnel = undefined, forward
     deviceId: config.device(),
     waits: config.waits,
     forwards: forwards && (() => forwards(server.url)),
+    mcp,
+    ...(bg ? { bg } : {}),
     tunnel:
       typeof tunnel === 'function'
         ? tunnel(server.url)
         : (tunnel ?? !carriedHere(config, server.url)),
     log,
   });
-  config.use(server.url);
+  if (!callerService()) config.use(server.url);
   return service;
 }
 
@@ -597,7 +630,9 @@ function listed(sessions) {
     .join('\n');
 }
 
-function usage(summary) {
+// The quota is the account's; the requests and the amount beside it are those of `device`, the name of this
+// computer, when one is given.
+function usage(summary, device) {
   const lines = summary.windows.map((window) => {
     const name = quotaName(t, window.name) ?? window.name;
     return t(window.resetsAt ? 'cli:usage.lineReset' : 'cli:usage.line', {
@@ -609,11 +644,17 @@ function usage(summary) {
     });
   });
   if (!lines.length) return t('cli:usage.none');
-  return [...lines, dim(t('cli:usage.note'))].join('\n');
+  return [
+    ...lines,
+    dim(t(device ? 'cli:usage.here' : 'cli:usage.everywhere', { name: device })),
+    dim(t('cli:usage.note')),
+  ].join('\n');
 }
 
 // Shows the session's terminal until it ends, taking it up again after the connection is lost. Closing the window
-// ends it too, as it would a local CLI.
+// ends it too, as it would a local CLI. Taken or ended from elsewhere, it is no longer shown and ccdt stays on
+// (`standby`): signed in, carrying this computer's commands where nothing else does, until the user opens the session
+// again, picks another or quits.
 async function show(config, values, service, session, fresh) {
   const shown = {};
   let closing = false;
@@ -635,18 +676,20 @@ async function show(config, values, service, session, fresh) {
   process.once('SIGHUP', close);
   process.once('SIGTERM', close);
   for (const stream of [process.stdin, process.stdout]) stream.on('error', close);
-  const project = projectOf(service.projects, session.device?.id, session.projectPath);
-  // A plain session's folder is no project, as the desktop client tells it.
-  const place = !project
-    ? `${dim(t('cli:open.folder'))} ${session.projectPath}`
-    : `${dim(t('cli:open.project'))} ${project.name ? `${project.name} ${dim(session.projectPath)}` : session.projectPath}`;
-  say(
-    `${place}  ${dim(t('cli:open.session'))} ${session.title}${fresh ? dim(t('cli:open.new')) : ''}`,
-  );
+  const introduce = (fresh) => {
+    const project = projectOf(service.projects, session.device?.id, session.projectPath);
+    // A plain session's folder is no project, as the desktop client tells it.
+    const place = !project
+      ? `${dim(t('cli:open.folder'))} ${session.projectPath}`
+      : `${dim(t('cli:open.project'))} ${project.name ? `${project.name} ${dim(session.projectPath)}` : session.projectPath}`;
+    say(
+      `${place}  ${dim(t('cli:open.session'))} ${session.title}${fresh ? dim(t('cli:open.new')) : ''}`,
+    );
+  };
+  introduce(fresh);
   if (newer(service.update)) say(notice(newer(service.update)));
   // A terminal of ccdt is taken over; a run from the desktop client has to finish first.
-  const run = service.sessions.get(session.id)?.activeRun;
-  if (run && run.surface !== 'terminal') {
+  if (busy(service, session)) {
     await service.close();
     say(t('cli:open.busy'));
     return 1;
@@ -666,6 +709,10 @@ async function show(config, values, service, session, fresh) {
     clearInterval(looking);
   }
   async function showing() {
+    // Why the session is not shown here, while ccdt stands by.
+    let away;
+    // Opened again from standing by: a terminal the service will not open (out of room, say) is a reason to stand by.
+    let again = false;
     for (;;) {
       let result;
       let unwatch;
@@ -682,43 +729,125 @@ async function show(config, values, service, session, fresh) {
             await service.channel();
           }
         unwatch = service.tunnel ? undefined : shared(service);
-        result = await relay(service, session.id, shown);
+        // Standing by, the window is ccdt's again, no longer named as Claude Code named it.
+        if (away && process.stdout.isTTY) process.stdout.write('\x1b]0;ccdt\x07');
+        result = away
+          ? await standby(service, away, dim(t('cli:standby.keys')))
+          : await relay(service, session.id, shown);
       } catch (error) {
+        unwatch?.();
+        // The terminal shown before the connection was lost ended meanwhile: the session is someone else's now.
+        if (error.code === 'terminal_inactive' && shown.terminalId && !service.ended) {
+          delete shown.terminalId;
+          away = t('cli:standby.ended');
+          continue;
+        }
+        if (again && error.code && !service.ended && error.code !== 'version_mismatch') {
+          again = false;
+          away = failureText(error);
+          continue;
+        }
         // Nothing to show, such as a terminal the service would not open: the connection is let go, for ccdt to end.
         await service.close().catch(() => {});
         throw error;
       }
       unwatch?.();
+      again = false;
+      if (away) {
+        if (result === 'lost') {
+          await reconnect(t('cli:standby.reconnecting'));
+          continue;
+        }
+        if (result === 'quit') {
+          await service.close();
+          return 0;
+        }
+        if (result === 'pick') {
+          const other = await pickSession(service, values, { clear: true });
+          if (!other) continue;
+          session = other;
+          introduce(false);
+        }
+        if (busy(service, session)) {
+          say(t('cli:open.busy'));
+          continue;
+        }
+        away = undefined;
+        again = true;
+        continue;
+      }
       log(`Terminal shown no longer: ${result.how}.`);
-      if (result.how === 'exited') {
+      // Ended here, by Claude Code's own /exit: ccdt ends with it, as the CLI would.
+      if (result.how === 'exited' && !result.by) {
         await service.close();
         say(dim(t('cli:open.ended')));
         if (newer(service.update)) say(notice(newer(service.update)));
         return result.code ?? 0;
       }
-      if (result.how === 'taken') {
-        await service.close();
-        say(t('cli:open.elsewhere'));
-        return 0;
+      if (result.how === 'exited' || result.how === 'taken') {
+        delete shown.terminalId;
+        away = t('cli:standby.moved', {
+          name: !result.by
+            ? t('cli:standby.another')
+            : result.by.browser
+              ? t('cli:standby.browser')
+              : result.by.name,
+        });
+        continue;
       }
       if (result.how === 'stalled') continue;
-      // Let go for the program that carried the commands gone: signed in again at once, with a channel of its own.
-      const handover = service.handover;
-      if (!handover) {
-        process.stdout.write(`\x1b]0;${t('cli:open.reconnectingTitle')}\x07`);
-        say(dim(`\r\n${t('cli:open.reconnecting')}`));
-      }
-      for (let wait = handover ? 0 : 1000; ; wait = Math.min(Math.max(wait * 2, 1000), 15000)) {
-        await new Promise((resolve) => setTimeout(resolve, wait));
-        try {
-          service = await signIn(config, values, true);
-          break;
-        } catch (error) {
-          if (error.code === 'unauthorized' || error.code === 'version_mismatch') throw error;
-        }
+      await reconnect(t('cli:open.reconnecting'));
+    }
+  }
+  // Let go for the program that carried the commands gone, signed in again at once with a channel of its own; else
+  // the connection was lost, and is signed in again at growing intervals.
+  async function reconnect(words) {
+    const handover = service.handover;
+    if (!handover) {
+      process.stdout.write(`\x1b]0;${t('cli:open.reconnectingTitle')}\x07`);
+      say(dim(`\r\n${words}`));
+    }
+    for (let wait = handover ? 0 : 1000; ; wait = Math.min(Math.max(wait * 2, 1000), 15000)) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      try {
+        service = await signIn(config, values, true);
+        return;
+      } catch (error) {
+        if (error.code === 'unauthorized' || error.code === 'version_mismatch') throw error;
       }
     }
   }
+}
+
+// A run from the desktop client, the browser or an agent holds the session; a terminal of ccdt is taken over.
+function busy(service, session) {
+  const run = service.sessions.get(session.id)?.activeRun;
+  return !!run && run.surface !== 'terminal';
+}
+
+// One of the sessions of this directory, or of all with --all, chosen from the list: undefined when none is chosen,
+// null when there is none to choose.
+async function pickSession(service, values, options) {
+  const here = process.cwd();
+  const all = [...service.sessions.values()];
+  const sessions = newest(
+    values.all ? all : all.filter((session) => sameDirectory(session.projectPath, here)),
+  );
+  if (!sessions.length) {
+    say(t('cli:sessions.noneToPick'));
+    return null;
+  }
+  const chosen = await pick(
+    values.all ? t('cli:sessions.pick') : t('cli:sessions.pickHere', { here }),
+    sessions.map(
+      (other) =>
+        `${when(other.updatedAt).padEnd(12)} ${other.title}${status(other)}${values.all ? dim(`  ${other.projectPath}`) : ''}`,
+    ),
+    process.stdin,
+    process.stderr,
+    options,
+  );
+  return chosen === undefined ? undefined : sessions[chosen];
 }
 
 // Commands reach this computer by another program (the desktop client or `ccdt online`) while it is there. Where
@@ -781,6 +910,7 @@ function agentContext(config, values) {
   return {
     here,
     version,
+    pastedDir: join(config.paths.cli, 'pasted'),
     out: (text) => process.stdout.write(`${text}\n`),
     err: say,
     newest,
@@ -800,6 +930,10 @@ function agentContext(config, values) {
     },
     async keep(service, session) {
       if (session.device && session.device.id !== deviceId) return service;
+      return this.reach(service);
+    },
+    // This computer online with its channel, for runs on it, or for Claude to reach it from a session elsewhere.
+    async reach(service) {
       if (service.tunnel) {
         await service.channel();
         return service;
@@ -847,9 +981,65 @@ async function commandFor(context, values, command, rest) {
   return await AGENT_COMMANDS[command](context, values, ref);
 }
 
+// Recognizes `ccdt mcp …` and `ccdt --server <name> mcp …` before top-level `parseArgs`, so `mcp`'s own flags
+// (such as `-t`, `-e`, `-H`, `--cwd`, `--all-services`, `--json` and anything after `--`) pass through untouched.
+export function extractMcp(argv) {
+  let server;
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === '--server') {
+      if (i + 1 >= argv.length) return undefined;
+      server = argv[++i];
+    } else if (token.startsWith('--server=')) {
+      server = token.slice('--server='.length);
+    } else if (token === 'mcp') {
+      return { server, args: argv.slice(i + 1) };
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// The service `ccdt mcp` opens and closes entries for: the one that runs the command here, else the current one; how
+// `--server <name>` is resolved against signed-in services; and the other services this computer signs in to.
+function mcpService(config, server) {
+  return {
+    server,
+    serverUrl: callerService() || config.server()?.url,
+    resolveServer: (wanted) => {
+      try {
+        return findServer(config, wanted).url;
+      } catch (error) {
+        throw Object.assign(error, { exit: 1 });
+      }
+    },
+    knownServices: () => [
+      ...config.servers.map((server) => server.url),
+      ...config.desktopLogins().map((login) => login.url),
+    ],
+  };
+}
+
 export async function main(argv) {
   const config = new Config();
   useLanguage(config.language);
+  // `ccdt mcp` parses its own flags (such as `-t`, `-e`, `-H`, `--cwd` and anything after `--`) so
+  // upstream command arguments like `npx -y` are never swallowed by top-level `parseArgs`.
+  const mcp = extractMcp(argv);
+  if (mcp) {
+    try {
+      return await mcpCommand(config.paths.desktop, mcp.args, {
+        say,
+        out: (text) => process.stdout.write(text),
+        input: process.stdin,
+        ...mcpService(config, mcp.server),
+      });
+    } catch (error) {
+      say(failureText(error));
+      return error.exit ?? 1;
+    }
+  }
   let parsed;
   try {
     parsed = parseArgs({
@@ -877,6 +1067,7 @@ export async function main(argv) {
         'no-save': { type: 'boolean' },
         'no-verify': { type: 'boolean' },
         all: { type: 'boolean' },
+        here: { type: 'boolean' },
         check: { type: 'boolean' },
         yes: { type: 'boolean', short: 'y' },
         force: { type: 'boolean' },
@@ -908,6 +1099,17 @@ export async function main(argv) {
         out: (text) => process.stdout.write(text),
         input: process.stdin,
       });
+    if (command === 'mcp')
+      return await mcpCommand(
+        config.paths.desktop,
+        values.json && !rest.includes('--json') ? [...rest, '--json'] : rest,
+        {
+          say,
+          out: (text) => process.stdout.write(text),
+          input: process.stdin,
+          ...mcpService(config, values.server),
+        },
+      );
     if (command === 'online') {
       let ended;
       const stop = new Promise((resolve) => (ended = resolve));
@@ -917,22 +1119,93 @@ export async function main(argv) {
       // and offers them again when they change.
       let latest;
       const unwatch = watchForwards(config.paths.desktop, () => latest?.bridge.offerForwards());
-      const code = await stayOnline({
-        // The desktop client comes first: while it carries this computer's commands, this one opens no channel.
-        connect: async (again, own) =>
-          (latest = await signIn(
-            config,
-            values,
-            again,
-            own || ((url) => !desktopCarries(config.paths.desktop, url)),
-            (url) => offeredFor(config.paths.desktop, url),
-          )),
-        say,
-        stop,
-        mark: (on) => markOnline(onlinePath(config), config.current)(on),
-        watch: shared,
-      });
-      unwatch();
+      // Resident MCP hub owned by `ccdt online` for its entire run (borrowed by each bridge so reconnects never
+      // tear down stateful upstreams).
+      let mcpLease = null;
+      let stoppingMcp = false;
+      const ensureMcpHub = () => {
+        if (stoppingMcp) return undefined;
+        if (!mcpLease)
+          mcpLease = acquireMcpHub(config.paths.desktop, {
+            eager: true,
+            log: (message) => {
+              log(`[mcp-hub] ${message}`);
+              console.warn(`[mcp-hub] ${message}`);
+            },
+          });
+        return mcpLease.hub;
+      };
+      const releaseMcpHub = async () => {
+        const lease = mcpLease;
+        mcpLease = null;
+        await lease?.release();
+      };
+      // Resident background service holder owned by `ccdt online` across reconnects and stopped on exit.
+      let bgManager = null;
+      const allowBgStart = () => {
+        try {
+          const settings = JSON.parse(
+            readFileSync(join(config.paths.desktop, 'settings.json'), 'utf8'),
+          );
+          return settings.allowBackgroundServices !== false;
+        } catch {
+          return true;
+        }
+      };
+      const ensureBgManager = (serviceUrl) => {
+        if (stoppingMcp) return undefined;
+        if (!bgManager) {
+          bgManager = new BgServiceManager({
+            baseDir: config.paths.desktop,
+            serviceUrl,
+            binaries: components(),
+            allowStart: allowBgStart,
+          });
+          void bgManager.init().catch(() => {});
+        }
+        return bgManager;
+      };
+      let code;
+      try {
+        code = await stayOnline({
+          // The desktop client comes first: while it carries this computer's commands, this one opens no channel,
+          // unless it still holds background services, which stay reachable only through a channel of its own.
+          connect: async (again, own) => {
+            const service = await signIn(
+              config,
+              values,
+              again,
+              own ||
+                ((url) =>
+                  !desktopCarries(config.paths.desktop, url) ||
+                  (bgManager?.getOffer().length ?? 0) > 0),
+              (url) => offeredFor(config.paths.desktop, url),
+              { base: config.paths.desktop, getHub: ensureMcpHub },
+              { getManager: ensureBgManager },
+            );
+            // If desktop resumed carrying the channel while reconnecting, release our hub to avoid duplicate upstreams.
+            if (service.tunnel === false) await releaseMcpHub();
+            return (latest = service);
+          },
+          say,
+          stop,
+          mark: (on) => markOnline(onlinePath(config), values.server)(on),
+          watch: shared,
+          closeServices: async () => {
+            const manager = bgManager;
+            bgManager = null;
+            if (!manager) return 0;
+            const running = manager.runningCount();
+            await manager.close();
+            return running;
+          },
+        });
+      } finally {
+        stoppingMcp = true;
+        unwatch();
+        await releaseMcpHub();
+        await bgManager?.close();
+      }
       process.exit(code);
     }
     if (command === 'acp') {
@@ -994,7 +1267,14 @@ export async function main(argv) {
       return 0;
     }
     if (command === 'usage') {
-      say(usage(await service.request({ type: 'usage.summary' })));
+      say(
+        values.here
+          ? usage(
+              await service.request({ type: 'usage.summary', deviceId: config.device() }),
+              hostname(),
+            )
+          : usage(await service.request({ type: 'usage.summary' })),
+      );
       await service.close();
       return 0;
     }
@@ -1009,23 +1289,11 @@ export async function main(argv) {
       }
       session = found[0];
     } else if (values.resume) {
-      const sessions = newest(values.all ? all : mine);
-      if (!sessions.length) {
+      session = await pickSession(service, values);
+      if (!session) {
         await service.close();
-        return (say(t('cli:sessions.noneToPick')), 1);
+        return session === null ? 1 : 0;
       }
-      const chosen = await pick(
-        values.all ? t('cli:sessions.pick') : t('cli:sessions.pickHere', { here }),
-        sessions.map(
-          (other) =>
-            `${when(other.updatedAt).padEnd(12)} ${other.title}${status(other)}${values.all ? dim(`  ${other.projectPath}`) : ''}`,
-        ),
-      );
-      if (chosen === undefined) {
-        await service.close();
-        return 0;
-      }
-      session = sessions[chosen];
     } else if (command !== 'new' && mine.length) session = newest(mine)[0];
     else {
       const response = await service.request({

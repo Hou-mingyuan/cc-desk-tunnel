@@ -51,6 +51,8 @@ export class Service extends EventEmitter {
     waits,
     tunnel = true,
     forwards,
+    mcp,
+    bg,
     log = () => {},
   }) {
     const service = new Service();
@@ -62,6 +64,8 @@ export class Service extends EventEmitter {
         environment: {},
         log,
         ...(forwards ? { forwards } : {}),
+        ...(mcp ? { mcp } : {}),
+        ...(bg ? { bg } : {}),
         resolveProxy: async (target) => proxyFor(target),
       },
       () => service.end(true),

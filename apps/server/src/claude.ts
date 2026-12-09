@@ -1,7 +1,12 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { query, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
-import type { Query, SDKSessionInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  McpHttpServerConfig,
+  Query,
+  SDKSessionInfo,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import type {
   Effort,
   EventPayload,
@@ -12,6 +17,7 @@ import type {
 import { phrase } from '@cc-desk-tunnel/i18n';
 import { said } from './errors.ts';
 import { sessionPrompt } from './session-prompt.ts';
+import type { SessionMcpPrompt } from './session-prompt.ts';
 import { autoModeRules, withAutoMode } from './auto-mode.ts';
 import type { AutoModeRules } from './auto-mode.ts';
 import type { Confinement } from './confinement.ts';
@@ -26,6 +32,8 @@ import { readNativeSettings } from './native-settings.ts';
 import { questionTally } from './question.ts';
 import { removalAsk } from './removal-hook.ts';
 import { countdownOff } from './approval-countdown.ts';
+import { children, expendable } from './memory.ts';
+import { failedInjectedMcps } from './mcp.ts';
 
 // Whether the native session is on record once a run or a terminal let it go, for the clients to offer compacting it.
 // It is recorded last, so that the page of history a client opens the session with holds it.
@@ -76,6 +84,13 @@ export function cliSettings(settingsPath: string | undefined, rules?: AutoModeRu
     : {};
   return rules ? withAutoMode(settings, rules) : settingsPath ? settings : undefined;
 }
+
+// Device-local MCP servers coexist with the server's user/project/plugin MCPs (never set strictMcpConfig).
+export function sdkMcpOptions(
+  mcpServers?: Record<string, McpHttpServerConfig>,
+): { mcpServers: Record<string, McpHttpServerConfig> } | Record<string, never> {
+  return mcpServers && Object.keys(mcpServers).length ? { mcpServers } : {};
+}
 export type ClaudeRun = {
   sessionId: string;
   // The session whose Linux directory holds this session's native history; itself unless it is a fork.
@@ -108,6 +123,14 @@ export type ClaudeRun = {
   }>;
   // The session's `ssh`, `scp` and `sftp`, which reach the user's computers (see `sessionSsh`).
   ssh?: SshConnection;
+  // Local MCP servers on the session's own computer, forwarded through the device's fixed loopback `Door.mcpPort`.
+  mcpServers?: Record<string, McpHttpServerConfig>;
+  // Maps injected CC MCP server names back to the device's local MCP names for user-facing failure notices.
+  mcpDisplayNames?: Record<string, string>;
+  // Device key + computer name included in the system prompt only when device MCPs are injected.
+  mcpPrompt?: SessionMcpPrompt;
+  // Called on `system.init` with the sorted names of injected device MCPs that reported `failed`.
+  onMcpFailed?: (failed: string[]) => void;
   // Told when Claude has finished its turn and the run goes on only for background tasks, and when it resumes.
   waiting: (background: boolean) => void;
   // Told when a turn ends: the figures so far for the user message the turn answered. A turn that a background task
@@ -128,6 +151,12 @@ export type ClaudeRun = {
     refresh?: (asked?: boolean) => Promise<void>;
     stopTask?: (taskId: string) => Promise<void>;
     backgroundTask?: (toolId: string) => Promise<boolean>;
+    // Puts the session computer's local MCP servers in place of those the run has, as the computer now offers
+    // them; nothing is done when they are the same.
+    setMcpServers?: (
+      servers: Record<string, McpHttpServerConfig>,
+      displayNames: Record<string, string>,
+    ) => Promise<void>;
   };
 };
 export type Unanswered = 'skipped' | 'replied_in_chat';
@@ -291,6 +320,8 @@ export async function runClaude(
   // The calls the service has the CLI ask about: removals on the user's computers (see removal-check.ts).
   const guarded = new Set<string>();
   const untimed = countdownOff({ ...process.env, ...options.environment });
+  // query() starts the CLI before it returns: the one new child is it.
+  const started = children();
   try {
     session = query({
       prompt: run.input.stream(),
@@ -306,7 +337,13 @@ export async function runClaude(
         systemPrompt: {
           type: 'preset',
           preset: 'claude_code',
-          append: sessionPrompt(run.projectPath, run.sessionId, run.execution, options.help),
+          append: sessionPrompt(
+            run.projectPath,
+            run.sessionId,
+            run.execution,
+            options.help,
+            run.mcpPrompt,
+          ),
           snapshot: false,
         },
         ...(options.help ? { additionalDirectories: [options.help] } : {}),
@@ -316,6 +353,7 @@ export async function runClaude(
         // Newer models return no reasoning text unless a summary is asked for; headless runs ignore the
         // showThinkingSummaries setting, so this is the only switch. It follows that setting.
         extraArgs: thinkingShown() ? { 'thinking-display': 'summarized' } : {},
+        ...sdkMcpOptions(run.mcpServers),
         settings: cliSettings(
           options.settingsPath,
           autoModeRules(run.projectPath, run.execution, cwd),
@@ -415,6 +453,7 @@ export async function runClaude(
         },
       },
     });
+    for (const pid of children()) if (!started.has(pid)) expendable(pid);
     const initialized = await session.initializationResult();
     const login = loginOf(initialized.account);
     // The commands change while the run goes on: each turn's `init` names those bound to the CLI's terminal, and
@@ -443,6 +482,23 @@ export async function runClaude(
     const running = session;
     run.controls.stopTask = (taskId) => running.stopTask(taskId);
     run.controls.backgroundTask = (toolId) => running.backgroundTasks(toolId);
+    let mcpKey = JSON.stringify(run.mcpServers ?? {});
+    run.controls.setMcpServers = async (servers, displayNames) => {
+      const key = JSON.stringify(servers);
+      if (key === mcpKey) return;
+      mcpKey = key;
+      run.mcpServers = servers;
+      run.mcpDisplayNames = displayNames;
+      const { errors } = await running.setMcpServers(servers);
+      if (!run.signal.aborted && run.onMcpFailed)
+        run.onMcpFailed(
+          failedInjectedMcps(
+            Object.keys(errors).map((name) => ({ name, status: 'failed' })),
+            servers,
+            displayNames,
+          ),
+        );
+    };
     run.controls.refresh = async (asked) => {
       const payload = await nativeMetrics(running, undefined, {
         quota: quotaOf(login, asked),
@@ -466,6 +522,11 @@ export async function runClaude(
         capabilities = message.capabilities ?? [];
         terminal = message.terminal_slash_commands ?? [];
         offer();
+        if (!run.signal.aborted && run.mcpServers && run.onMcpFailed) {
+          run.onMcpFailed(
+            failedInjectedMcps(message.mcp_servers, run.mcpServers, run.mcpDisplayNames),
+          );
+        }
       }
       if (message.type === 'system' && message.subtype === 'commands_changed') {
         commands = message.commands;
@@ -620,6 +681,7 @@ export async function runClaude(
     run.controls.refresh = undefined;
     run.controls.stopTask = undefined;
     run.controls.backgroundTask = undefined;
+    run.controls.setMcpServers = undefined;
     run.input.close();
     session?.close();
     run.signal.removeEventListener('abort', stop);

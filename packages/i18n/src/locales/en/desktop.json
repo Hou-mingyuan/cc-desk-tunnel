@@ -87,6 +87,31 @@
     "portUsed": "Server port {{port}} already has a forward.",
     "tooMany": "At most {{count}} forwards per service."
   },
+  "bg": {
+    "quitQuestion_one": "{{count}} background service is running. Leaving will stop it.",
+    "quitQuestion_other": "{{count}} background services are running. Leaving will stop them.",
+    "quitConfirm": "Quit and stop",
+    "leaveConfirm": "Stop and sign out"
+  },
+  "mcp": {
+    "invalidName": "Use letters, digits, _ or -, starting with a letter or digit, no __, max {{max}} chars.",
+    "tooMany": "At most {{count}} MCP servers can be configured.",
+    "unsupportedTransport": "Transport {{transport}} isn’t supported (use stdio, http or sse).",
+    "invalidJson": "Invalid JSON.",
+    "noServers": "No valid MCP servers found in the JSON.",
+    "invalidUrl": "Enter a valid http(s) URL.",
+    "commandRequired": "Enter a command.",
+    "invalidHeader": "Invalid header: one “Name: Value” per line.",
+    "invalidEnv": "Invalid env: one KEY=VALUE per line.",
+    "jsonNeedName": "Add a name for a single server, or use { \"mcpServers\": … }.",
+    "invalidConfig": "Invalid MCP configuration; check the fields.",
+    "commandNotFound": "Command not found: {{command}}",
+    "cwdNotFound": "Working directory not found: {{cwd}}",
+    "exitedWithCode": "Process exited during startup (code {{code}})",
+    "exitedEarly": "Process exited during startup",
+    "connectTimeout": "Timed out waiting for MCP initialization",
+    "disconnected": "Disconnected"
+  },
   "connect": {
     "lines": "{{what}}\n{{check}}",
     "via": "\nThis connection went through the system proxy {{proxy}}; make sure the proxy works too.",
@@ -162,8 +187,8 @@
     "blocked": "{{name}} was blocked by Windows or security software and can’t start (system error {{code}}).\n{{hint}}",
     "cannotStart": "{{name}} can’t start (system error {{code}}).\nReinstall the app; if it persists, check your security software’s block log.",
     "exitCode": " (exit code {{code}})",
-    "sshdSaid": "The bundled OpenSSH service (sshd.exe) exited{{code}}.\nIts output: {{said}}",
-    "sshdExited": "The bundled OpenSSH service (sshd.exe) exited{{code}}.\nReconnect; if it keeps happening, reinstall the app.",
+    "sshdSaid": "The bundled OpenSSH service (ccdt-sshd.exe) exited{{code}}.\nIts output: {{said}}",
+    "sshdExited": "The bundled OpenSSH service (ccdt-sshd.exe) exited{{code}}.\nReconnect; if it keeps happening, reinstall the app.",
     "notStartedSaid": "This computer’s SSH service didn’t start.\nIts output: {{said}}",
     "exitedSaid": "This computer’s SSH service exited.\nIts output: {{said}}",
     "notStarted": "This computer’s SSH service didn’t start.\nUsually security software blocked the bundled PowerShell or OpenSSH. {{hint}}",

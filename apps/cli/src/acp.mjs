@@ -1,7 +1,10 @@
-import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { TaskList, terminalStatuses } from '@cc-desk-tunnel/protocol';
+import { fileURLToPath } from 'node:url';
+import { MESSAGE_LIMIT, TaskList, terminalStatuses, toolPictures } from '@cc-desk-tunnel/protocol';
 import { Follow, catchUp, findSession } from './agent.mjs';
 import { t } from './i18n.mjs';
 
@@ -135,22 +138,217 @@ function toolCall(name, input) {
 }
 const text = (words) => ({ type: 'text', text: words });
 
+// Pictures have no file on this computer yet, nor does what makes a prompt longer than a message may be: like the
+// desktop client's clipboard paste, they are written into ccdt's own `pasted` folder and quoted in the message so Claude
+// reads them through the execution channel (and the desktop client shows pictures as thumbnails, other files as paths
+// to open); a week later they are removed on the next save. The image types are those Claude Code's Read takes as
+// pictures; the desktop client saves its pastes the same way (image:save in apps/desktop/electron/main.cjs).
+const IMAGE_TYPES = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+// The largest file written, a picture or text.
+export const PASTED_LIMIT = 20 << 20;
+const IMAGE_MAX_BASE64 = Math.ceil(PASTED_LIMIT / 3) * 4;
+const PASTED_TTL_MS = 7 * 24 * 3600 * 1000;
+
+const mimeOf = (value) =>
+  String(value ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+function decodeImage(data, mimeType) {
+  const type = mimeOf(mimeType);
+  const extension = IMAGE_TYPES[type];
+  if (!extension)
+    throw Object.assign(new Error(t('cli:acp.badImageType', { type: type || '?' })), {
+      code: -32602,
+    });
+  const encoded = typeof data === 'string' ? data.replace(/\s+/g, '') : '';
+  if (!encoded) throw Object.assign(new Error(t('cli:acp.emptyImage')), { code: -32602 });
+  if (encoded.length > IMAGE_MAX_BASE64)
+    throw Object.assign(new Error(t('cli:acp.imageTooLarge')), { code: -32602 });
+  // Node decodes whatever it can of any text; what decodes and encodes back the same is base64.
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, ''))
+    throw Object.assign(new Error(t('cli:acp.badImage')), { code: -32602 });
+  if (bytes.length > PASTED_LIMIT)
+    throw Object.assign(new Error(t('cli:acp.imageTooLarge')), { code: -32602 });
+  return { bytes, extension };
+}
+
+function localImageUri(uri) {
+  if (typeof uri !== 'string' || !/^file:/i.test(uri)) return null;
+  try {
+    const file = fileURLToPath(uri);
+    if (!file || /["\r\n\0]/.test(file)) return null;
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+// `name` ends the file's name, the extension with it: a picture's type, or the name of the file a text came from.
+function writePasted(directory, data, name) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const target = join(directory, `${stamp}-${randomUUID().slice(0, 6)}${name}`);
+  writeFileSync(target, data, { mode: 0o600, flag: 'wx' });
+  return target;
+}
+
+// The name of the file an embedded text came from, kept in the name of its copy so that what it is shows, its
+// extension too; `.txt` where the address names none.
+function resourceName(uri) {
+  let last = '';
+  try {
+    last = decodeURIComponent(new URL(uri).pathname.split('/').filter(Boolean).at(-1) ?? '');
+  } catch {}
+  const name = last.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-60);
+  return /\.[A-Za-z0-9]{1,10}$/.test(name) ? `-${name}` : `-${name || 'prompt'}.txt`;
+}
+const tooLarge = () => Object.assign(new Error(t('cli:acp.promptTooLarge')), { code: -32602 });
+
+export function clearPastedImages(directory, now = Date.now()) {
+  const cutoff = now - PASTED_TTL_MS;
+  let names;
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const file = join(directory, name);
+    try {
+      const info = lstatSync(file);
+      if (info.isFile() && info.mtimeMs < cutoff) unlinkSync(file);
+    } catch {
+      // Another ccdt process may have removed it meanwhile.
+    }
+  }
+}
+
+// Tool output that holds pictures (Read on an image, a screenshot from MCP) becomes ACP image blocks instead of
+// raw JSON text.
+function toolResultContent(output) {
+  if (!output) return undefined;
+  const pictures = toolPictures(output);
+  if (!pictures) return [{ type: 'content', content: text(output.slice(0, 20000)) }];
+  return [
+    ...(pictures.text ? [{ type: 'content', content: text(pictures.text.slice(0, 20000)) }] : []),
+    ...pictures.pictures.map((picture) => ({
+      type: 'content',
+      content: { type: 'image', mimeType: picture.type, data: picture.data },
+    })),
+  ];
+}
+
+// Whether a prompt holds a picture, which becomes a file on this computer.
+const pictured = (blocks) =>
+  Array.isArray(blocks) &&
+  blocks.some(
+    (block) =>
+      block?.type === 'image' ||
+      (block?.type === 'resource' &&
+        typeof block.resource?.blob === 'string' &&
+        mimeOf(block.resource.mimeType).startsWith('image/')),
+  );
+
 // What a prompt's content blocks say, as one message: text as it is, a file referred to by its address, an embedded
-// one with its text.
-export function promptText(blocks = []) {
-  return blocks
-    .map((block) =>
-      block.type === 'text'
-        ? block.text
-        : block.type === 'resource_link'
-          ? `@${block.uri}`
-          : block.type === 'resource' && typeof block.resource?.text === 'string'
-            ? `@${block.resource.uri}\n\`\`\`\n${block.resource.text}\n\`\`\``
-            : '',
-    )
-    .filter(Boolean)
-    .join('\n')
-    .trim();
+// one with its text, and a picture as its quoted path on this computer (written when given as base64 data), with
+// `where` after it: on which computer, for a session on another. Every image block is validated before any file is
+// written so a rejected prompt leaves nothing on disk.
+// A message holds MESSAGE_LIMIT characters at most. Beyond it, with `saveText`, the files an editor embeds are written
+// on this computer and quoted the same way, as their own files: what the user wrote stays in the message. Where that
+// alone is still too long, the whole of it is, and the message says where.
+export function promptText(blocks = [], { saveImage, saveText, where = '' } = {}) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const parts = [];
+  for (const block of list) {
+    if (!block || typeof block !== 'object') continue;
+    if (block.type === 'text') {
+      if (typeof block.text === 'string' && block.text)
+        parts.push({ kind: 'text', value: block.text });
+    } else if (block.type === 'resource_link') {
+      if (typeof block.uri === 'string' && block.uri)
+        parts.push({ kind: 'text', value: `@${block.uri}` });
+    } else if (block.type === 'resource' && typeof block.resource?.text === 'string') {
+      parts.push({
+        kind: 'resource',
+        uri: String(block.resource.uri ?? ''),
+        text: block.resource.text,
+      });
+    } else if (block.type === 'image') {
+      if (typeof block.data === 'string' && block.data.trim())
+        parts.push({ kind: 'image', ...decodeImage(block.data, block.mimeType) });
+      else {
+        const local = localImageUri(block.uri);
+        if (local) parts.push({ kind: 'text', value: `"${local}"${where}` });
+        else decodeImage(block.data, block.mimeType);
+      }
+    } else if (
+      block.type === 'resource' &&
+      typeof block.resource?.blob === 'string' &&
+      mimeOf(block.resource.mimeType).startsWith('image/')
+    ) {
+      if (block.resource.blob.trim())
+        parts.push({ kind: 'image', ...decodeImage(block.resource.blob, block.resource.mimeType) });
+      else {
+        const local = localImageUri(block.resource.uri);
+        if (local) parts.push({ kind: 'text', value: `"${local}"${where}` });
+        else decodeImage(block.resource.blob, block.resource.mimeType);
+      }
+    }
+  }
+  const saved = (data, name) => {
+    if (Buffer.byteLength(data) > PASTED_LIMIT) throw tooLarge();
+    return `"${saveText(data, name)}"${where}`;
+  };
+  const words = (spill) =>
+    parts
+      .map((part) => {
+        if (part.kind === 'text') return part.value;
+        if (part.kind === 'resource')
+          return spill
+            ? t('cli:acp.resourceFile', {
+                uri: part.uri,
+                file: saved(part.text, resourceName(part.uri)),
+              })
+            : `@${part.uri}\n\`\`\`\n${part.text}\n\`\`\``;
+        if (typeof saveImage !== 'function')
+          throw Object.assign(new Error(t('cli:acp.badImage')), { code: -32603 });
+        // Written once: what is written stands for the picture from then on.
+        Object.assign(part, {
+          kind: 'text',
+          value: `"${saveImage(part.bytes, part.extension)}"${where}`,
+        });
+        return part.value;
+      })
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+  const whole = words(false);
+  if (whole.length <= MESSAGE_LIMIT || typeof saveText !== 'function') return whole;
+  const kept = words(true);
+  if (kept.length <= MESSAGE_LIMIT) return kept;
+  return t('cli:acp.promptFile', { file: saved(kept, '.txt') });
+}
+
+// About how long a prompt's message is before any of it is written to a file, at most a little more: whether it may
+// need to be.
+export function promptLength(blocks = []) {
+  let length = 0;
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    if (block?.type === 'text' && typeof block.text === 'string') length += block.text.length + 1;
+    else if (block?.type === 'resource_link' && typeof block.uri === 'string')
+      length += block.uri.length + 2;
+    else if (block?.type === 'resource' && typeof block.resource?.text === 'string')
+      length += String(block.resource.uri ?? '').length + block.resource.text.length + 10;
+  }
+  return length;
 }
 
 export async function serveAcp(context, { input = process.stdin, output = process.stdout } = {}) {
@@ -162,6 +360,8 @@ export async function serveAcp(context, { input = process.stdin, output = proces
   // The account's models as Claude Code last gave them in any session served, for the sessions made after.
   let models = [];
   let nextId = 1;
+  const { pastedDir } = context;
+  let cleanedPasted = false;
   const write = (message) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   const notify = (sessionId, update) =>
     write({ method: 'session/update', params: { sessionId, update } });
@@ -190,7 +390,13 @@ export async function serveAcp(context, { input = process.stdin, output = proces
     return session ? await kept(made, session) : made;
   }
   async function kept(made, session) {
-    const after = await context.keep(made, session);
+    return adopted(made, await context.keep(made, session));
+  }
+  // This computer's execution channel open, for Claude to reach it from a session on another computer.
+  async function reached(made) {
+    return adopted(made, await context.reach(made));
+  }
+  function adopted(made, after) {
     if (after !== made) {
       after.on('message', route);
       service = after;
@@ -296,16 +502,16 @@ export async function serveAcp(context, { input = process.stdin, output = proces
         });
         break;
       }
-      case 'tool.result':
+      case 'tool.result': {
+        const content = toolResultContent(payload.output);
         notify(id, {
           sessionUpdate: 'tool_call_update',
           toolCallId: payload.toolId,
           status: payload.status === 'completed' ? 'completed' : 'failed',
-          ...(payload.output
-            ? { content: [{ type: 'content', content: text(payload.output.slice(0, 20000)) }] }
-            : {}),
+          ...(content ? { content } : {}),
         });
         break;
+      }
       case 'approval.requested':
         if (live) void permission(served, payload.approvalId);
         break;
@@ -320,6 +526,16 @@ export async function serveAcp(context, { input = process.stdin, output = proces
         break;
       case 'native.title':
         notify(id, { sessionUpdate: 'session_info_update', title: payload.title });
+        break;
+      // How full the context is, as measured after a turn: ACP's usage update, which the client shows. A loaded
+      // session's replay gives the last measure too.
+      case 'native.metrics':
+        if (payload.context)
+          notify(id, {
+            sessionUpdate: 'usage_update',
+            used: Math.round(payload.context.usedTokens),
+            size: Math.round(payload.context.windowTokens),
+          });
         break;
       case 'run.error':
         notify(id, {
@@ -449,7 +665,7 @@ export async function serveAcp(context, { input = process.stdin, output = proces
       protocolVersion: ACP_VERSION,
       agentCapabilities: {
         loadSession: true,
-        promptCapabilities: { image: false, audio: false, embeddedContext: true },
+        promptCapabilities: { image: true, audio: false, embeddedContext: true },
         mcpCapabilities: { http: false, sse: false },
         sessionCapabilities: { close: {} },
       },
@@ -531,20 +747,70 @@ export async function serveAcp(context, { input = process.stdin, output = proces
     },
     async 'session/prompt'({ sessionId, prompt }) {
       const entry = served(sessionId);
-      const words = promptText(prompt);
-      if (!words) throw Object.assign(new Error(t('cli:acp.noText')), { code: -32602 });
       let made = await connected();
-      made = await kept(made, made.sessions.get(sessionId) ?? { id: sessionId });
+      // A terminal of ccdt the session is open in gets the prompt as if typed there; its turn is followed from what the
+      // terminal does next, as its CLI records the turn only as it ends.
+      const run = made.sessions.get(sessionId)?.activeRun;
+      const terminal = run?.surface === 'terminal' ? run : undefined;
+      if (!terminal) made = await kept(made, made.sessions.get(sessionId) ?? { id: sessionId });
+      // Pictures, and what a message has no room for, become files on this computer. A session on another computer, or
+      // the server's, says which computer they are on, and Claude reaches this one by its name, as any of the user's
+      // computers that is online.
+      const device = made.sessions.get(sessionId)?.device;
+      const away = Boolean(device && device.id !== made.deviceId);
+      let where = '';
+      const reachHere = async () => {
+        if (!away || where) return;
+        made = await reached(made);
+        const name = made.devices.find((item) => item.id === made.deviceId)?.name ?? hostname();
+        where = t('cli:acp.fileOn', { name });
+      };
+      if (pictured(prompt) || promptLength(prompt) > MESSAGE_LIMIT) await reachHere();
+      const written = [];
+      const savePasted = (data, name) => {
+        if (!cleanedPasted) {
+          cleanedPasted = true;
+          clearPastedImages(pastedDir);
+        }
+        const file = writePasted(pastedDir, data, name);
+        written.push(file);
+        return file;
+      };
+      let words;
+      try {
+        words = promptText(prompt, {
+          where,
+          saveImage: (bytes, extension) => savePasted(bytes, `.${extension}`),
+          saveText: savePasted,
+        });
+        if (!words) throw Object.assign(new Error(t('cli:acp.noText')), { code: -32602 });
+      } catch (error) {
+        for (const file of written)
+          try {
+            unlinkSync(file);
+          } catch {}
+        throw error;
+      }
       entry.question = false;
       // The message's events may come before the answer to it: what is followed begins at it from the start. What was
       // learnt of the session's tools and approvals stays.
       const messageId = randomUUID();
-      entry.follow = Object.assign(new Follow(sessionId, messageId), {
+      entry.follow = Object.assign(new Follow(sessionId, terminal ? undefined : messageId), {
         tools: entry.follow.tools,
         approvals: entry.follow.approvals,
         seen: entry.follow.seen,
       });
-      await made.request({ type: 'message.send', sessionId, text: words, requestId: messageId });
+      await made.request(
+        terminal
+          ? {
+              type: 'terminal.send',
+              sessionId,
+              terminalId: terminal.id,
+              text: words,
+              requestId: messageId,
+            }
+          : { type: 'message.send', sessionId, text: words, requestId: messageId },
+      );
       return { stopReason: await turn(entry) };
     },
   };
@@ -568,6 +834,8 @@ export async function serveAcp(context, { input = process.stdin, output = proces
           );
         if (terminalStatuses.has(status.status) || status.waiting === 'background')
           return 'end_turn';
+        // A terminal's turn is over, or it waits for a choice made in that terminal.
+        if (status.surface === 'terminal' && status.activity !== 'working') return 'end_turn';
       }
       await new Promise((resolve) => {
         const done = () => {

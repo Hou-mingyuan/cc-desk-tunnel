@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@cc-desk-tunnel/protocol';
 import type { ProxyClient } from './client.ts';
 import { say, t } from './i18n.ts';
-import { getPrefs } from './prefs.ts';
-import type { NotifyKind } from './prefs.ts';
+import { getPrefs, onPrefs } from './prefs.ts';
+import type { NotifyKind, Prefs } from './prefs.ts';
 
 export type Notice = {
   id: string;
@@ -11,14 +11,24 @@ export type Notice = {
   title: string;
   body: string;
   sessionId?: string;
+  settingsSection?: 'mcp';
+  bgService?: { deviceId?: string; name: string };
   at: number;
   read: boolean;
 };
 export type Notifications = {
   notices: Notice[];
   unread: number;
-  // Reports something that happened outside the session list: a lost connection, a task that was not sent.
-  push: (notice: Pick<Notice, 'kind' | 'title' | 'body' | 'sessionId'>) => void;
+  // Reports something that happened outside the session list: a lost connection, a task that was not sent,
+  // a local MCP failure, or an unexpected background service exit (`external` keeps it even while viewing that session).
+  push: (
+    notice: Pick<
+      Notice,
+      'kind' | 'title' | 'body' | 'sessionId' | 'settingsSection' | 'bgService'
+    > & {
+      external?: boolean;
+    },
+  ) => void;
   markRead: () => void;
   clear: () => void;
   // Mutes a session in every window and for the service's plugins, or lets it be heard again.
@@ -27,11 +37,55 @@ export type Notifications = {
 const kept = 50;
 const away = () => !document.hasFocus() || document.visibilityState === 'hidden';
 
+export type NoticeDecision = 'drop' | 'quiet' | 'notify';
+
+// Decides how a notice behaves on this client:
+// - 'drop': notifications are off, the session is muted for every client, or the user is viewing it here.
+// - 'quiet': the session's computer is silenced here — keep it in the bell list already read, without alerting.
+// - 'notify': add it unread to the bell list and raise a system notification when the window is not in front.
+export function decideNotice(
+  notice: Pick<Notice, 'kind' | 'sessionId'> & { external?: boolean },
+  prefs: Prefs['notify'],
+  sessions: readonly Session[],
+  { away, viewing }: { away: boolean; viewing: string | null },
+): NoticeDecision {
+  if (!prefs.enabled || !prefs[notice.kind]) return 'drop';
+  const session = notice.sessionId
+    ? sessions.find((item) => item.id === notice.sessionId)
+    : undefined;
+  if (session?.muted) return 'drop';
+  if (!away && !notice.external && notice.sessionId && notice.sessionId === viewing) return 'drop';
+  if (session?.device?.id && prefs.quietDevices.includes(session.device.id)) return 'quiet';
+  return 'notify';
+}
+
+// Marks existing unread notices of silenced computers as read, keeping them in the list.
+export function markQuietDeviceNoticesRead(
+  notices: Notice[],
+  sessions: readonly Session[],
+  quietDevices: readonly string[],
+): Notice[] {
+  if (!quietDevices.length) return notices;
+  const quiet = new Set(quietDevices);
+  const belongsToQuiet = (sessionId?: string) => {
+    if (!sessionId) return false;
+    const session = sessions.find((item) => item.id === sessionId);
+    return !!session?.device?.id && quiet.has(session.device.id);
+  };
+  return notices.some((notice) => !notice.read && belongsToQuiet(notice.sessionId))
+    ? notices.map((notice) =>
+        !notice.read && belongsToQuiet(notice.sessionId) ? { ...notice, read: true } : notice,
+      )
+    : notices;
+}
+
 // Watches every session's run for the moments that need the user — it ended, or it waits for an answer — and
 // tells them: in the bell's list, and through the system's own notification when the window is not in front.
 // The session being read in a focused window says it already and raises neither, and what the list holds
 // about it counts as read; the service is told which one that is, so that its plugins do not push it either. A
-// session the user muted raises nothing. Only what waits for the user's answer asks for attention in the taskbar.
+// session the user muted raises nothing. A session on a computer silenced on this client stays in the bell's
+// list already read and raises no system notification. Only what waits for the user's answer asks for
+// attention in the taskbar.
 export function useNotifications(client: ProxyClient, viewing: () => string | null): Notifications {
   const [notices, setNotices] = useState<Notice[]>([]);
   const view = useRef(viewing);
@@ -40,25 +94,27 @@ export function useNotifications(client: ProxyClient, viewing: () => string | nu
   const push = useCallback<Notifications['push']>(
     (notice) => {
       const prefs = getPrefs().notify;
-      if (!prefs.enabled || !prefs[notice.kind]) return;
-      if (
-        notice.sessionId &&
-        client.state.sessions.some((session) => session.id === notice.sessionId && session.muted)
-      )
-        return;
       const elsewhere = away();
-      if (!elsewhere && notice.sessionId && notice.sessionId === view.current()) return;
+      const decision = decideNotice(notice, prefs, client.state.sessions, {
+        away: elsewhere,
+        viewing: view.current(),
+      });
+      if (decision === 'drop') return;
+      const quiet = decision === 'quiet';
+      const { external: _external, ...stored } = notice;
       setNotices((current) =>
-        [{ ...notice, id: crypto.randomUUID(), at: Date.now(), read: false }, ...current].slice(
+        [{ ...stored, id: crypto.randomUUID(), at: Date.now(), read: quiet }, ...current].slice(
           0,
           kept,
         ),
       );
-      if (elsewhere)
+      if (elsewhere && !quiet)
         void window.desktop?.notify({
           title: notice.title,
           body: notice.body,
           sessionId: notice.sessionId ?? null,
+          ...(notice.settingsSection ? { settingsSection: notice.settingsSection } : {}),
+          ...(notice.bgService ? { bgService: notice.bgService } : {}),
           silent: !prefs.sound,
           attention: notice.kind === 'approval' || notice.kind === 'question',
         });
@@ -112,6 +168,19 @@ export function useNotifications(client: ProxyClient, viewing: () => string | nu
       document.removeEventListener('visibilitychange', read);
     };
   }, [seen]);
+  // Silencing a computer here marks its existing unread notices as read too, without removing them;
+  // restoring alerts leaves existing entries alone.
+  useEffect(() => {
+    const quietRead = () => {
+      const { quietDevices } = getPrefs().notify;
+      if (!quietDevices.length) return;
+      setNotices((current) =>
+        markQuietDeviceNoticesRead(current, client.state.sessions, quietDevices),
+      );
+    };
+    quietRead();
+    return onPrefs(quietRead);
+  }, [client]);
 
   useEffect(() => {
     let previous = new Map<string, Session['activeRun']>();
@@ -189,6 +258,26 @@ export function useNotifications(client: ProxyClient, viewing: () => string | nu
     inspect();
     return client.subscribe(inspect);
   }, [client, push]);
+  // What a `ccdt` terminal's Claude does is seen by the service alone, which tells when it has said what it had to or
+  // waits for a choice there, unless that terminal is in front of the user.
+  useEffect(
+    () =>
+      client.onNotice(({ sessionId, kind }) => {
+        const session = client.state.sessions.find((item) => item.id === sessionId);
+        if (!session) return;
+        push(
+          kind === 'waiting'
+            ? {
+                kind: 'approval',
+                title: t('nav:notice.terminalWaiting'),
+                body: session.title,
+                sessionId,
+              }
+            : { kind: 'done', title: t('nav:notice.taskDone'), body: session.title, sessionId },
+        );
+      }),
+    [client, push],
+  );
 
   return {
     notices,

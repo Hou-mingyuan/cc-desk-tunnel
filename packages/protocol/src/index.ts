@@ -2,14 +2,23 @@ import { z } from 'zod';
 import { webCommandSchemas, webSettingsStateSchema, webTotpSetupSchema } from './web.ts';
 import { webCertificateStateSchema } from './web-certificate.ts';
 import { pluginCommandSchemas, pluginMessageSchemas } from './plugins.ts';
+import {
+  MAX_BG_SERVICES,
+  bgCommandSchemas,
+  bgMessageSchemas,
+  bgServiceSummarySchema,
+} from './bg.ts';
 import { phraseSchema, wordsSchema } from './phrase.ts';
 export * from './phrase.ts';
 export * from './web.ts';
 export * from './web-certificate.ts';
 export * from './plugins.ts';
+export * from './bg.ts';
 export * from './tasks.ts';
+export * from './pictures.ts';
+export * from './hosts.ts';
 
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 34;
 // The release each protocol version began with, from 0.2.4 on: a client newer than its service signs in with
 // the service's number to have it upgrade (see the README). A new number adds its line here.
 export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
@@ -35,8 +44,13 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.18': 29,
   '0.3.22': 30,
   '0.3.23': 31,
+  '0.3.25': 32,
+  '0.3.26': 33,
+  '0.3.28': 34,
 };
 export const MAX_FRAME_BYTES = 256 * 1024;
+// The longest chat or terminal message in characters; keeps every control frame within MAX_FRAME_BYTES.
+export const MESSAGE_LIMIT = 16_000;
 // The longest global instructions edited here, in characters; it keeps a frame of them within MAX_FRAME_BYTES.
 export const INSTRUCTIONS_LIMIT = 64_000;
 // The longest plan the user may hand back edited, or feedback on one, in characters; within MAX_FRAME_BYTES too.
@@ -261,6 +275,12 @@ export const usagePageSchema = z.object({
   models: z.array(z.string()),
   // Every model of the time range, whatever the model filter, the costliest first.
   byModel: z.array(z.object({ model: z.string(), ...usageTotals })),
+  // Every computer of the time range, whatever the computer filter, the costliest first: each request counts
+  // for the computer its session was on when it was made. Without an ID are the requests of no known session;
+  // without a name, a computer the service no longer knows.
+  byDevice: z.array(
+    z.object({ deviceId: id.nullable(), deviceName: z.string().nullable(), ...usageTotals }),
+  ),
   series: z.array(
     z.object({
       at: timestamp,
@@ -320,6 +340,8 @@ export const eventPayloadSchema = z.discriminatedUnion('type', [
     surface: z.enum(['chat', 'terminal']).optional(),
     waiting: waitingSchema.optional(),
     activity: terminalActivitySchema.optional(),
+    // The computer whose ccdt shows the terminal, by its name.
+    holder: z.string().optional(),
     reason: wordsSchema.optional(),
   }),
   z.object({ type: z.literal('text.delta'), messageId: id, text: z.string() }),
@@ -577,6 +599,7 @@ export const sessionSchema = z.object({
       surface: z.enum(['chat', 'terminal']).optional(),
       waiting: waitingSchema.optional(),
       activity: terminalActivitySchema.optional(),
+      holder: z.string().optional(),
     })
     .nullable(),
 });
@@ -642,9 +665,12 @@ export const serviceUpdateSchema = z.object({
 });
 export type ServiceUpdate = z.infer<typeof serviceUpdateSchema>;
 const request = { requestId: id };
+// The request ID a frame carries, also one that is no valid command: what it asked is answered as failed by it.
+export const requestIdOf = (value: unknown) => z.object(request).safeParse(value).data?.requestId;
 export const commandSchema = z.discriminatedUnion('type', [
   ...webCommandSchemas,
   ...pluginCommandSchemas,
+  ...bgCommandSchemas,
   z
     .object({
       type: z.literal('server.session.create'),
@@ -730,7 +756,9 @@ export const commandSchema = z.discriminatedUnion('type', [
       version: z.string().max(100),
     })
     .strict(),
-  z.object({ type: z.literal('usage.summary'), ...request }).strict(),
+  // With `deviceId`, the totals of each period are those of that computer alone; how much of the period is
+  // used stays the account's.
+  z.object({ type: z.literal('usage.summary'), ...request, deviceId: id.optional() }).strict(),
   z.object({ type: z.literal('session.stats'), ...request, sessionId: id }).strict(),
   z.object({ type: z.literal('service.update.check'), ...request }).strict(),
   z
@@ -749,6 +777,7 @@ export const commandSchema = z.discriminatedUnion('type', [
       from: timestamp.optional(),
       to: timestamp.optional(),
       model: z.string().min(1).max(200).optional(),
+      deviceId: id.optional(),
       beforeId: z.number().int().positive().optional(),
       // Rows to skip from the newest, for a page of a range whose end is fixed.
       offset: z.number().int().min(0).max(10_000_000).optional(),
@@ -871,12 +900,25 @@ export const commandSchema = z.discriminatedUnion('type', [
       // Sent by ccdt before 0.3.10, when a terminal could also be one apart from the session's conversation. Every
       // terminal continues it now, and what it adds is recorded in the session; the field is let through, unread.
       continueSession: z.boolean().optional(),
+      // The terminal shown before the connection was lost: shown again, and none opened in its place once it ended.
+      terminalId: id.optional(),
       cols: z.number().int().min(20).max(400),
       rows: z.number().int().min(5).max(160),
     })
     .strict(),
   z
     .object({ type: z.literal('terminal.close'), ...request, sessionId: id, terminalId: id })
+    .strict(),
+  // A message for the CLI of the terminal holding the session, from a window that does not show it: entered there as a
+  // person at it would, and sent.
+  z
+    .object({
+      type: z.literal('terminal.send'),
+      ...request,
+      sessionId: id,
+      terminalId: id,
+      text: z.string().trim().min(1).max(MESSAGE_LIMIT),
+    })
     .strict(),
   z
     .object({
@@ -903,7 +945,7 @@ export const commandSchema = z.discriminatedUnion('type', [
       type: z.literal('message.send'),
       ...request,
       sessionId: id,
-      text: z.string().trim().min(1).max(16000),
+      text: z.string().trim().min(1).max(MESSAGE_LIMIT),
       scenario: scenarioSchema.default('chat'),
     })
     .strict(),
@@ -1054,8 +1096,68 @@ export const forwardRequestSchema = z.object({
 });
 export type ForwardRequest = z.infer<typeof forwardRequestSchema>;
 
+// Local MCP servers on a computer, reached through the built-in `TUNNEL_TARGETS.mcp` stream rather than user port
+// forwards. Only wire-safe summaries leave the computer (no commands, URLs, headers, or env values).
+export const MAX_MCP_SERVERS = 32;
+export const MAX_MCP_ERROR_LENGTH = 300;
+export const mcpServerNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/)
+  .refine((name) => !name.includes('__'), 'MCP server name cannot contain consecutive underscores');
+// Server-computed Claude Code MCP server name (`<deviceKey>-<name>`, truncated to <= 60 chars with a
+// stable hash suffix on the server). Sent downward in `devices[].mcps`; never accepted on `mcp.offer`.
+export const ccMcpNameSchema = z
+  .string()
+  .regex(/^[a-z0-9][A-Za-z0-9_-]{0,59}$/)
+  .refine(
+    (name) => !name.includes('__'),
+    'Claude MCP server name cannot contain consecutive underscores',
+  );
+export const mcpTransportSchema = z.enum(['stdio', 'http', 'sse']);
+export const mcpServerStateSchema = z.enum(['idle', 'connecting', 'ready', 'error']);
+export const mcpServerSummarySchema = z
+  .object({
+    name: mcpServerNameSchema,
+    transport: mcpTransportSchema,
+    state: mcpServerStateSchema,
+    tools: z.number().int().min(0).max(10_000).optional(),
+    error: z.string().max(MAX_MCP_ERROR_LENGTH).optional(),
+  })
+  .strict();
+export type McpServerSummary = z.infer<typeof mcpServerSummarySchema>;
+export const deviceMcpSummarySchema = mcpServerSummarySchema.extend({
+  ccName: ccMcpNameSchema.optional(),
+});
+export type DeviceMcpSummary = z.infer<typeof deviceMcpSummarySchema>;
+// Sent by the connection carrying the execution channel once `tunnel.ready` arrives and whenever the computer's
+// enabled MCP list or upstream states change.
+export const mcpOfferSchema = z
+  .object({
+    type: z.literal('mcp.offer'),
+    servers: z
+      .array(mcpServerSummarySchema)
+      .max(MAX_MCP_SERVERS)
+      .refine(
+        (servers) => new Set(servers.map((server) => server.name)).size === servers.length,
+        'Duplicate MCP server names',
+      ),
+  })
+  .strict();
+export type McpOffer = z.infer<typeof mcpOfferSchema>;
+
+// Another connection that took a terminal or ended it: the computer it is from by its name, or a browser.
+export const terminalActorSchema = z.object({
+  name: z.string(),
+  browser: z.boolean().optional(),
+});
+export type TerminalActor = z.infer<typeof terminalActorSchema>;
+
+export const sessionNoticeSchema = z.enum(['done', 'waiting']);
+export type SessionNotice = z.infer<typeof sessionNoticeSchema>;
+
 export const serverMessageSchema = z.discriminatedUnion('type', [
   ...pluginMessageSchemas,
+  ...bgMessageSchemas,
   z.object({
     type: z.literal('session.history.part'),
     requestId: id,
@@ -1125,6 +1227,10 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('session.snapshot'), ...historyPageSchema.shape }),
   z.object({ type: z.literal('session.updated'), session: sessionSchema }),
+  // What the service alone sees of a session that the user is to be told of: the Claude of a `ccdt` terminal has said
+  // what it had to (`done`), or the terminal waits for a choice (`waiting`). It is not sent while that terminal is in
+  // front of the user or a window shows the session (`presence`), nor for a muted session.
+  z.object({ type: z.literal('session.notice'), sessionId: id, kind: sessionNoticeSchema }),
   z.object({ type: z.literal('session.deleted'), sessionId: id }),
   // The plan quota as the service now holds it, sent to every connection whenever it changes.
   z.object({ type: z.literal('quota'), ...accountQuotaSchema.shape }),
@@ -1174,13 +1280,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     firstRecordAt: timestamp.nullable(),
   }),
   z.object({ type: z.literal('terminal.opened'), sessionId: id, terminalId: id }),
-  // The terminal is no longer shown here and goes on running: another connection shows it (`taken`), or this one
-  // left its output unacknowledged for 30 s (`stalled`) and may open it again.
+  // The terminal is no longer shown here and goes on running: another connection shows it (`taken`, `by` it), or
+  // this one left its output unacknowledged for 30 s (`stalled`) and may open it again.
   z.object({
     type: z.literal('terminal.detached'),
     sessionId: id,
     terminalId: id,
     reason: z.enum(['taken', 'stalled']),
+    by: terminalActorSchema.optional(),
   }),
   z.object({
     type: z.literal('terminal.data'),
@@ -1189,11 +1296,13 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     data: z.string(),
     bytes: z.number().int().positive(),
   }),
+  // `by` another connection, when it was not this one's or its CLI's own end.
   z.object({
     type: z.literal('terminal.closed'),
     sessionId: id,
     terminalId: id,
     exitCode: z.number().int().nullable(),
+    by: terminalActorSchema.optional(),
   }),
   // Every version must keep reading this frame: with code `version_mismatch` it is how a client of another
   // protocol version learns the service's version and the installer it may fetch.
@@ -1231,6 +1340,10 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
         // The shells the computer runs scripts in, and the one its user prefers, if any; none for the service.
         shells: z.array(deviceShellSchema).optional(),
         shell: deviceShellSchema.optional(),
+        // Enabled local MCP servers reported by this computer, wire-safe summaries with server-assigned `ccName`.
+        mcps: z.array(deviceMcpSummarySchema).max(MAX_MCP_SERVERS).optional(),
+        // Background services held by the client on this computer (running and retained exited/stopped records).
+        bg: z.array(bgServiceSummarySchema).max(MAX_BG_SERVICES).optional(),
       }),
     ),
   }),
@@ -1273,9 +1386,9 @@ export const tunnelCarrierSchema = z
 export type TunnelCarrier = z.infer<typeof tunnelCarrierSchema>;
 // How a carrier is closed when it could not be attached.
 export const TUNNEL_CLOSE = { refused: 4001, unknown: 4004 } as const;
-// What a CONNECT stream names to reach the device's own SSH service: a name under `.invalid` (RFC 6761), which
-// the device maps to its target itself and no resolver ever looks up.
-export const TUNNEL_TARGETS = { ssh: 'ssh.invalid:22' } as const;
+// What a CONNECT stream names to reach built-in device targets (its SSH service or local MCP hub): names under
+// `.invalid` (RFC 6761), which the device maps itself and no resolver ever looks up.
+export const TUNNEL_TARGETS = { ssh: 'ssh.invalid:22', mcp: 'mcp.invalid:1' } as const;
 // What a CONNECT stream names to reach a forward the device offered: its ID, which the device maps to the address
 // it keeps for it. The service never learns that address.
 export const forwardTarget = (id: string) => `${id}.forward.invalid:1`;

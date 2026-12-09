@@ -1,5 +1,7 @@
 import {
+  Activity,
   BellRing,
+  Blocks,
   Bot,
   Brain,
   CalendarClock,
@@ -55,6 +57,7 @@ export type Doing =
   | 'newSession'
   | 'schedules'
   | 'files'
+  | 'bg'
   | 'chat'
   | 'syncInstructions'
   | 'exportSession';
@@ -97,7 +100,10 @@ export type Figure =
   | 'tasks'
   | 'notify'
   | 'forward'
-  | 'forward-request';
+  | 'forward-request'
+  | 'mcp'
+  | 'bg-services'
+  | 'bg-panel';
 export type Article = {
   id: string;
   group: GroupId;
@@ -379,6 +385,8 @@ const shapes: ArticleShape[] = [
       {
         kind: 'list',
         key: 'list1',
+        since: '0.3.27',
+        news: true,
       },
       {
         kind: 'list',
@@ -486,9 +494,29 @@ const shapes: ArticleShape[] = [
         key: 'list1',
       },
     ],
-    related: ['devices', 'always-online', 'approval'],
+    related: ['devices', 'bg-services', 'always-online', 'approval'],
   },
-  // Sources: mcp (claude mcp add, --transport http, --scope user)
+  {
+    id: 'bg-services',
+    group: 'devices',
+    icon: Activity,
+    since: '0.3.27',
+    blocks: [
+      { kind: 'p', key: 'p1' },
+      { kind: 'figure', name: 'bg-services' },
+      { kind: 'prompts', key: 'prompts1' },
+      { kind: 'heading', id: 'panel' },
+      { kind: 'figure', name: 'bg-panel' },
+      { kind: 'list', key: 'listPanel' },
+      { kind: 'actions', key: 'actionsPanel', targets: [{ doing: 'bg' }] },
+      { kind: 'heading', id: 'commands' },
+      { kind: 'table', key: 'table1' },
+      { kind: 'heading', id: 'control' },
+      { kind: 'list', key: 'list1' },
+      { kind: 'actions', key: 'actions1', targets: [{ settings: 'general' }] },
+    ],
+    related: ['execution', 'remote-ops', 'always-online', 'forwards'],
+  },
   {
     id: 'forwards',
     group: 'devices',
@@ -509,11 +537,39 @@ const shapes: ArticleShape[] = [
       { kind: 'callout', key: 'note1', tone: 'note' },
       { kind: 'heading', id: 'mcp' },
       { kind: 'p', key: 'p4' },
-      { kind: 'code', key: 'code2' },
-      { kind: 'prompts', key: 'prompts2' },
-      { kind: 'callout', key: 'note2', tone: 'note' },
     ],
-    related: ['remote-ops', 'always-online', 'safety'],
+    related: ['mcp', 'remote-ops', 'always-online', 'safety'],
+  },
+  {
+    id: 'mcp',
+    group: 'devices',
+    icon: Blocks,
+    since: '0.3.25',
+    blocks: [
+      { kind: 'heading', id: 'where' },
+      { kind: 'table', key: 'table1' },
+      { kind: 'p', key: 'p0' },
+      { kind: 'figure', name: 'mcp' },
+      { kind: 'p', key: 'p1' },
+      { kind: 'heading', id: 'add' },
+      { kind: 'steps', key: 'steps1', targets: [{ settings: 'mcp' }, null, null] },
+      { kind: 'heading', id: 'kinds' },
+      { kind: 'table', key: 'table2' },
+      { kind: 'code', key: 'code2' },
+      { kind: 'heading', id: 'claude' },
+      { kind: 'p', key: 'p2' },
+      { kind: 'prompts', key: 'prompts1' },
+      { kind: 'heading', id: 'ccdt' },
+      { kind: 'code', key: 'code1' },
+      { kind: 'p', key: 'p3' },
+      { kind: 'heading', id: 'servers' },
+      { kind: 'p', key: 'p4' },
+      { kind: 'list', key: 'list2' },
+      { kind: 'heading', id: 'status' },
+      { kind: 'list', key: 'list1' },
+      { kind: 'callout', key: 'note1', tone: 'note' },
+    ],
+    related: ['forwards', 'devices', 'always-online', 'ccdt'],
   },
   {
     id: 'always-online',
@@ -604,6 +660,8 @@ const shapes: ArticleShape[] = [
         kind: 'callout',
         key: 'note1',
         tone: 'note',
+        since: '0.3.27',
+        news: true,
       },
       {
         kind: 'heading',
@@ -1131,6 +1189,16 @@ const shapes: ArticleShape[] = [
       },
       {
         kind: 'heading',
+        id: 'long-lived',
+        since: '0.3.27',
+      },
+      {
+        kind: 'list',
+        key: 'list5',
+        since: '0.3.27',
+      },
+      {
+        kind: 'heading',
         id: 'tools',
       },
       {
@@ -1155,7 +1223,7 @@ const shapes: ArticleShape[] = [
         ],
       },
     ],
-    related: ['remote-ops', 'devices', 'troubleshoot'],
+    related: ['bg-services', 'remote-ops', 'devices', 'troubleshoot'],
   },
   // Sources: settings-reference#filecheckpointingenabled, settings-reference (permissions)
   {
@@ -1252,6 +1320,10 @@ const shapes: ArticleShape[] = [
       { kind: 'heading', id: 'mute', since: '0.3.23', news: true },
       { kind: 'figure', name: 'notify', since: '0.3.23' },
       { kind: 'list', key: 'list2', since: '0.3.23' },
+      { kind: 'heading', id: 'quiet-devices', since: '0.3.25', news: true },
+      { kind: 'list', key: 'list3', since: '0.3.25' },
+      { kind: 'heading', id: 'terminal', since: '0.3.27', news: true },
+      { kind: 'p', key: 'p2', since: '0.3.27' },
       {
         kind: 'actions',
         key: 'actions1',

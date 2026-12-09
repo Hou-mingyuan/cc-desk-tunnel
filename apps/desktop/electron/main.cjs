@@ -42,7 +42,23 @@ const { promisify } = require('node:util');
 let bridge;
 // The last connection, kept for its installer download after a service refused this client's version.
 let lastBridge;
+// Resident local MCP hub owned by this desktop process while connected; individual bridge reconnects borrow it
+// so transient network drops never tear down stateful MCP upstreams.
+let mcpLease = null;
+let mcpIpcController = null;
+let bgManager = null;
 let connectionGeneration = 0;
+async function releaseMcpHub() {
+  const lease = mcpLease;
+  mcpLease = null;
+  mcpIpcController?.syncHub();
+  await lease?.release();
+}
+async function closeBgManager() {
+  const manager = bgManager;
+  bgManager = null;
+  await manager?.close();
+}
 const connections = require('./connections.cjs');
 // See file-links.cjs: the address that pictures on this computer reach the page by.
 protocol.registerSchemesAsPrivileged([
@@ -202,14 +218,14 @@ handle('files:choose', async (event) => {
   return result.canceled ? [] : result.filePaths;
 });
 // A picture that is only on the clipboard has no file Claude could be pointed at. It is written into the
-// profile, from where Claude reads it like any other attached file; a week later it is removed at start.
+// profile, from where Claude reads it like any other attached file; a week later it is removed at start. The types
+// are those Claude Code's Read takes as pictures; `ccdt acp` saves the pictures of a prompt the same way (acp.mjs).
 const pastedDirectory = () => path.join(own(), 'pasted');
 const pictureTypes = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
-  'image/bmp': 'bmp',
 };
 handle('image:save', async (_event, type, bytes) => {
   const extension = pictureTypes[String(type)];
@@ -593,6 +609,57 @@ handle('forwards:save', async (_event, url, forward) => {
 handle('forwards:remove', async (_event, url, id) =>
   (await forwardRules()).removeForward(base, String(url), String(id)),
 );
+// Local MCP servers on this computer (`mcp-ipc.mjs`), for the settings page: all secrets stay in the main process
+// and only redacted definitions plus live hub statuses cross IPC.
+async function mcpIpc() {
+  if (!mcpIpcController) {
+    const { createMcpIpc } = await import(
+      pathToFileURL(path.join(__dirname, 'proxy-bridge.mjs')).href
+    );
+    mcpIpcController = createMcpIpc({
+      base,
+      getHub: () => mcpLease?.hub ?? null,
+      knownServices,
+      onChanged: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mcp:changed');
+      },
+      shouldNotify: () => connections.isPrimaryDesktop(base, connectionId),
+      onFailed: (failureInfo) => {
+        if (mainWindow && !mainWindow.isDestroyed())
+          mainWindow.webContents.send('mcp:failed', failureInfo);
+      },
+    });
+  }
+  return mcpIpcController;
+}
+// The services this computer signs in to, by the desktop client's connections or by ccdt.
+function knownServices() {
+  const urls = connections.accounts(base).map((entry) => entry.url);
+  try {
+    const saved = JSON.parse(
+      readFileSync(path.join(connections.ccdtConfigDir(), 'config.json'), 'utf8'),
+    );
+    if (Array.isArray(saved.servers))
+      for (const server of saved.servers)
+        if (typeof server?.url === 'string') urls.push(server.url);
+  } catch {}
+  return urls.filter(Boolean);
+}
+// Each call names the window's service (`url`): what the page shows and changes is the entries as it has them.
+handle('mcp:load', async (_event, url) => (await mcpIpc()).load(String(url)));
+handle('mcp:save', async (_event, url, name, server) =>
+  (await mcpIpc()).save(String(url), name, server),
+);
+handle('mcp:preview', async (_event, text, singleName) =>
+  (await mcpIpc()).previewJson(text, singleName),
+);
+handle('mcp:import', async (_event, url, text, singleName) =>
+  (await mcpIpc()).importJson(String(url), text, singleName),
+);
+handle('mcp:open', async (_event, url, name, open) =>
+  (await mcpIpc()).setOpen(String(url), name, open),
+);
+handle('mcp:remove', async (_event, name) => (await mcpIpc()).remove(name));
 handle('proxy:connect', async (event, config) => {
   if (!config || typeof config.url !== 'string' || typeof config.fingerprint !== 'string')
     throw new Error('Invalid proxy configuration');
@@ -601,9 +668,12 @@ handle('proxy:connect', async (event, config) => {
   bridge = null;
   await previous?.close();
   if (generation !== connectionGeneration) throw new Error('Connection cancelled');
-  const { openProxyBridge, forwardRules: rules } = await import(
-    pathToFileURL(path.join(__dirname, 'proxy-bridge.mjs')).href
-  );
+  const {
+    openProxyBridge,
+    forwardRules: rules,
+    mcpHub: mcpHubModule,
+    BgServiceManager,
+  } = await import(pathToFileURL(path.join(__dirname, 'proxy-bridge.mjs')).href);
   const vendor =
     process.env.PROXY_VENDOR_DIR ??
     (app.isPackaged
@@ -612,14 +682,37 @@ handle('proxy:connect', async (event, config) => {
   const openssh = process.env.PROXY_OPENSSH_DIR ?? path.join(vendor, 'openssh');
   const id = connectionId;
   const powershell = app.isPackaged ? path.join(vendor, 'pwsh/pwsh.exe') : 'pwsh.exe';
+  const scriptDirectory = app.isPackaged
+    ? path.join(process.resourcesPath, 'app.asar.unpacked/electron')
+    : undefined;
+  const ensureBgManager = (serviceUrl) => {
+    if (quitting) return undefined;
+    if (!bgManager) {
+      bgManager = new BgServiceManager({
+        baseDir: base,
+        serviceUrl,
+        binaries: {
+          powershell,
+          scriptDirectory,
+          environment: { CC_DESK_TUNNEL_SCHEDULES: schedulesPath() },
+        },
+        allowStart: () => readComputer().allowBackgroundServices !== false,
+      });
+      bgManager.onUnexpectedExit((info) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bg:failed', info);
+      });
+      void bgManager.init().catch((error) => {
+        log(`Background service initialization failed: ${error.message}`);
+      });
+    }
+    return bgManager;
+  };
   const connection = await openProxyBridge(
     config,
     {
       openssh,
       powershell,
-      scriptDirectory: app.isPackaged
-        ? path.join(process.resourcesPath, 'app.asar.unpacked/electron')
-        : undefined,
+      scriptDirectory,
       // Where Claude finds the scheduled tasks to edit; the service names the variable, not the path.
       environment: { CC_DESK_TUNNEL_SCHEDULES: schedulesPath() },
       log,
@@ -627,6 +720,23 @@ handle('proxy:connect', async (event, config) => {
       resolveProxy: (url) => session.defaultSession.resolveProxy(url),
       // The user's forwards for this service, while forwarding is on (see forward-rules.mjs).
       forwards: () => rules.offeredFor(base, config.url),
+      // Local MCP hub owned by the desktop process (borrowed by each bridge so reconnects keep upstreams alive).
+      mcp: {
+        base,
+        getHub: () => {
+          if (quitting) return undefined;
+          if (!mcpLease) {
+            mcpLease = mcpHubModule.acquireMcpHub(base, { eager: true, log });
+            void mcpIpc().then(
+              (controller) => controller.syncHub(),
+              () => {},
+            );
+          }
+          return mcpLease.hub;
+        },
+      },
+      // Background services owned by this desktop process across transient network drops and server restarts.
+      bg: { getManager: ensureBgManager },
       // This window asks the user about the forwards Claude requests.
       forwardConsent: true,
       carrying: (on) => {
@@ -919,14 +1029,23 @@ handle('signin:report', (event, report) => {
   else launcherWindow?.webContents.send('signin:report', clean);
 });
 // The connection ended for good, by the user or the service: a new process comes back to its sign-in, with why.
+// User-initiated leave already confirmed via `bg:confirmLeave`; service-ended connections leave without prompting
+// and stop any running background services with this process.
 handle('login:leave', (event, error) => {
   if (event.sender !== mainWindow?.webContents || quitting || closing) return;
+  quitConfirmed = true;
   startProcess([], {
     id: connectionId,
     ...(typeof error === 'string' && error ? { error: error.slice(0, 4000) } : {}),
   });
   app.quit();
 });
+handle('bg:confirmLeave', (event) =>
+  allowQuitWithBackgroundServices(
+    BrowserWindow.fromWebContents(event.sender),
+    t('desktop:bg.leaveConfirm'),
+  ),
+);
 // Replaces a file whole through a flushed temporary file, so a crash or power loss in the middle of a write
 // leaves the previous content in place.
 function replaceFile(target, text) {
@@ -996,8 +1115,11 @@ handle('release:notes', async (_event, version) => {
   return String((await response.json()).body ?? '').slice(0, 100_000);
 });
 // Which of the user's computers this is to the service: an ID made once and kept, under the computer's name.
+// If ccdt ran here before the desktop client's first launch, adopt its UUID so both share one device record.
 handle('device:get', () => ({
-  id: readComputer().deviceId ?? writeComputer({ deviceId: randomUUID() }).deviceId,
+  id:
+    readComputer().deviceId ??
+    writeComputer({ deviceId: connections.readCcdtDeviceId() ?? randomUUID() }).deviceId,
   name: hostname(),
 }));
 // A connection is named in its window and on its tray icon by its name or its service, and in its notifications
@@ -1203,11 +1325,23 @@ handle('accounts:forget', (_event, id) => {
   return listed();
 });
 handle('login:window', () => launch(null));
-handle('app:quit', () => app.quit());
+handle('app:quit', () => void confirmAndQuit());
 let refreshTray = () => {};
-handle('window:settings', () => ({ closeToTray: readComputer().closeToTray !== false }));
+handle('window:settings', () => {
+  const saved = readComputer();
+  return {
+    closeToTray: saved.closeToTray !== false,
+    allowBackgroundServices: saved.allowBackgroundServices !== false,
+  };
+});
 handle('window:settings:set', (_event, values) => {
-  writeComputer({ closeToTray: values?.closeToTray !== false });
+  const next = {};
+  if (values && typeof values === 'object') {
+    if ('closeToTray' in values) next.closeToTray = values.closeToTray !== false;
+    if ('allowBackgroundServices' in values)
+      next.allowBackgroundServices = values.allowBackgroundServices !== false;
+  }
+  if (Object.keys(next).length) writeComputer(next);
   refreshTray();
 });
 // What the user should know while the window is not in front goes through the system's own notifications.
@@ -1233,7 +1367,17 @@ handle('notify:show', (event, notice) => {
     toasts.delete(toast);
     showWindow();
     if (!event.sender.isDestroyed())
-      event.sender.send('notify:clicked', notice?.sessionId ? String(notice.sessionId) : null);
+      event.sender.send(
+        'notify:clicked',
+        notice?.sessionId ? String(notice.sessionId) : null,
+        notice?.settingsSection ? String(notice.settingsSection) : null,
+        notice?.bgService && typeof notice.bgService.name === 'string'
+          ? {
+              ...(notice.bgService.deviceId ? { deviceId: String(notice.bgService.deviceId) } : {}),
+              name: String(notice.bgService.name),
+            }
+          : null,
+      );
   });
   toast.show();
   // What waits for the user also asks for attention in the taskbar or the Dock, from a window left open
@@ -1255,16 +1399,19 @@ const updater = require('./desktop-updater.cjs').applicationUpdater({
   t,
 });
 handle('update:cancel', () => updater.cancel());
-handle('update:install', (event, version) =>
-  updater.install(version, {
+handle('update:install', async (event, version) => {
+  if (!(await allowQuitWithBackgroundServices(BrowserWindow.fromWebContents(event.sender)))) {
+    return { cancelled: true };
+  }
+  return updater.install(version, {
     bridge: lastBridge,
     report(step) {
       if (event.sender.isDestroyed()) return;
       if (step.reason !== undefined) step = { ...step, reason: words.say(step.reason) };
       event.sender.send('update:progress', step);
     },
-  }),
-);
+  });
+});
 ipcMain.on('update:ready', (event) => {
   if (BrowserWindow.fromWebContents(event.sender)) updater.onRendererReady?.();
 });
@@ -1285,6 +1432,7 @@ async function closeBridge() {
   const previous = bridge;
   bridge = null;
   await previous?.close();
+  await releaseMcpHub();
 }
 ipcMain.handle('proxy:disconnect', closeBridge);
 
@@ -1370,6 +1518,8 @@ function createWindow(partition, { width, height, shown }) {
   return window;
 }
 
+let controlServer = null;
+let activeTray = null;
 // The connection's window has connected: it is shown, the sign-in window closes, and the process is the
 // connection's, with its control pipe, its tray icon and its log.
 function enter() {
@@ -1377,14 +1527,15 @@ function enter() {
   const window = mainWindow;
   log(`Client ${app.getVersion()} signed in as connection ${connectionId}.`);
   void clearPastedPictures();
-  connections.listen(base, connectionId, {
+  controlServer?.close();
+  controlServer = connections.listen(base, connectionId, {
     // Brought to the front although another process asked: the system lets a window in front take the focus.
     show: () => {
       showWindow();
       mainWindow?.setAlwaysOnTop(true);
       mainWindow?.setAlwaysOnTop(false);
     },
-    quit: () => app.quit(),
+    quit: () => void confirmAndQuit(),
   });
   takeShared();
   if (visible) window.show();
@@ -1394,6 +1545,7 @@ function enter() {
 function attend(window) {
   // Long tasks keep running with the window closed: closing hides it, and the tray icon brings it back or quits.
   const closeToTray = () => readComputer().closeToTray !== false;
+  activeTray?.destroy();
   // The macOS menu bar takes a small shape in one colour, which it tints itself for light and dark.
   const tray = new Tray(
     process.platform === 'darwin'
@@ -1402,6 +1554,7 @@ function attend(window) {
           .createFromPath(path.join(__dirname, 'icon.png'))
           .resize({ width: 32, height: 32 }),
   );
+  activeTray = tray;
   const buildMenu = () =>
     tray.setContextMenu(
       Menu.buildFromTemplate([
@@ -1418,7 +1571,7 @@ function attend(window) {
           },
         },
         { type: 'separator' },
-        { label: t('desktop:tray.quit'), click: () => app.quit() },
+        { label: t('desktop:tray.quit'), click: () => void confirmAndQuit() },
       ]),
     );
   tray.on('click', showWindow);
@@ -1431,6 +1584,11 @@ function attend(window) {
   refreshTray = buildMenu;
   window.on('close', (event) => {
     if (quitting || !closeToTray()) {
+      if (!quitConfirmed && (bgManager?.runningCount() ?? 0) > 0) {
+        event.preventDefault();
+        void confirmAndQuit(window);
+        return;
+      }
       closing = true;
       return;
     }
@@ -1446,6 +1604,18 @@ function attend(window) {
         });
     }
   });
+}
+function openLauncherWindow(bounds = undefined) {
+  const window = createWindow('launcher', { width: 460, height: 680, shown: true });
+  launcherWindow = window;
+  if (bounds && ['x', 'y', 'width', 'height'].every((key) => Number.isInteger(bounds[key])))
+    window.setBounds(bounds);
+  // Closed before its connection's window was shown, the sign-in window takes the process with it.
+  window.on('closed', () => {
+    if (launcherWindow === window) launcherWindow = null;
+    if (!entered) app.quit();
+  });
+  return window;
 }
 
 app.whenReady().then(async () => {
@@ -1485,29 +1655,78 @@ app.whenReady().then(async () => {
     callback(false),
   );
   // A sign-in window is the size of its form; one that takes over from another is where that one was.
-  const window = createWindow('launcher', { width: 460, height: 680, shown: true });
-  launcherWindow = window;
+  openLauncherWindow(asked?.bounds);
   // Says why an update that did not finish was rolled back; the window goes on meanwhile.
   void updater.onWindowReady?.();
-  const bounds = asked?.bounds;
-  if (bounds && ['x', 'y', 'width', 'height'].every((key) => Number.isInteger(bounds[key])))
-    window.setBounds(bounds);
-  // Closed before its connection's window was shown, the sign-in window takes the process with it.
-  window.on('closed', () => {
-    if (launcherWindow === window) launcherWindow = null;
-    if (!entered) app.quit();
-  });
 });
 let quitting = false;
 let exiting = false;
+let quitConfirmed = false;
+let confirmingQuit = null;
 // The connection's window is closing: its page, which goes with it, has not signed out.
 let closing = false;
+async function allowQuitWithBackgroundServices(
+  parentWindow = shownWindow(),
+  confirmLabel = t('desktop:bg.quitConfirm'),
+) {
+  if (quitConfirmed || (bgManager?.runningCount() ?? 0) === 0) return true;
+  if (confirmingQuit) return confirmingQuit;
+  confirmingQuit = (async () => {
+    const count = bgManager?.runningCount() ?? 0;
+    if (count === 0) return true;
+    const targetWindow =
+      parentWindow && !parentWindow.isDestroyed() && parentWindow.isVisible()
+        ? parentWindow
+        : undefined;
+    const options = {
+      type: 'warning',
+      buttons: [confirmLabel, t('common:cancel')],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      message: t('desktop:bg.quitQuestion', { count }),
+    };
+    const { response } = targetWindow
+      ? await dialog.showMessageBox(targetWindow, options)
+      : await dialog.showMessageBox(options);
+    if (response === 0) {
+      quitConfirmed = true;
+      return true;
+    }
+    return false;
+  })().finally(() => {
+    confirmingQuit = null;
+  });
+  return confirmingQuit;
+}
+async function confirmAndQuit(parentWindow = shownWindow()) {
+  if (await allowQuitWithBackgroundServices(parentWindow)) {
+    app.quit();
+    return true;
+  }
+  return false;
+}
 app.on('before-quit', (event) => {
+  if (!quitConfirmed && (bgManager?.runningCount() ?? 0) > 0) {
+    event.preventDefault();
+    void confirmAndQuit();
+    return;
+  }
   quitting = true;
-  if (exiting || !bridge) return;
+  controlServer?.close();
+  controlServer = null;
+  if (connectionId) connections.mark(base, connectionId, false);
+  mcpIpcController?.dispose();
+  if (exiting || (!bridge && !mcpLease && !bgManager)) return;
   event.preventDefault();
   exiting = true;
-  bridge.close().finally(() => app.quit());
+  Promise.resolve(bridge?.close())
+    .catch(() => {})
+    .then(() => releaseMcpHub())
+    .catch(() => {})
+    .then(() => closeBgManager())
+    .catch(() => {})
+    .finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());
 app.on('quit', () => {
