@@ -62,6 +62,7 @@ import type {
   TerminalActivity,
   TerminalActor,
   Fragment,
+  QueueItem,
   ServerMessage,
   Session,
   TerminalControl,
@@ -83,9 +84,11 @@ import { autoModeRules } from './auto-mode.ts';
 import { ClientReleases } from './client-release.ts';
 import { phrase, type Words } from '@cc-desk-tunnel/i18n';
 import { DomainError, said, wordsOf } from './errors.ts';
+import { MessageQueues } from './message-queue.ts';
 import { HistoryDelivery } from './history-delivery.ts';
 import type { NativeLogin } from './native-account.ts';
 import { IdleCompactions } from './idle-compaction.ts';
+import { readIdentity, writeIdentity } from './identity.ts';
 import { CLI_MEMORY, memoryFree, memoryTotal } from './memory.ts';
 import { NativeInput } from './native-input.ts';
 import { statusLineQuota } from './native-controls.ts';
@@ -99,6 +102,7 @@ import {
   trackMcpFailures,
   writeTerminalMcpConfig,
 } from './mcp.ts';
+import type { SessionMcpRegistration } from './mcp.ts';
 import type { NativeTerminal } from './native-terminal.ts';
 import {
   activitySteps,
@@ -134,6 +138,8 @@ import { FileService } from './files.ts';
 import type { FilesOptions } from './files.ts';
 import type { TunnelOptions } from './tunnel.ts';
 import { ServiceUpdates, serviceVersion } from './updates.ts';
+import { ClaudeVersions } from './claude-versions.ts';
+import { confinedCli } from './confinement.ts';
 import type { UpdateOptions } from './updates.ts';
 import { UsageLog, createUsageReceiver, telemetryEnvironment } from './usage.ts';
 import { WebAccess } from './web-access.ts';
@@ -304,6 +310,9 @@ export type ServerOptions = {
   maxRuns?: number;
   // Following the published releases; absent, the service neither looks for nor installs newer versions.
   updates?: Omit<UpdateOptions, 'clientDir'>;
+  // Where the custom Claude Code is installed (see claude-versions.ts); by default in the directory of the programs
+  // of `updates`, and without that there is none.
+  claudeDir?: string;
   // How long the runs of a computer go on after its last connection broke, for it to come back to. By default
   // five minutes with the real CLI and none in simulation.
   graceMs?: number;
@@ -330,6 +339,11 @@ export function createProxyServer(options: ServerOptions) {
       'Native mode requires TLS or explicit reverse proxy mode, and the execution channel.',
     );
   const store = new SessionStore(options.dataDir);
+  // The messages go to the windows that show the session; how many wait, with the session, to every window.
+  const queues = new MessageQueues(store, (sessionId, queue) => {
+    broadcast({ type: 'session.queue', sessionId, queue }, sessionId);
+    broadcast({ type: 'session.updated', session: store.get(sessionId).session });
+  });
   const usage = new UsageLog(store.database);
   usage.attribute((sessionId) => {
     try {
@@ -353,8 +367,10 @@ export function createProxyServer(options: ServerOptions) {
   const mutations = new Map<string, 'status' | 'session'>();
   const terminals = new Map<string, Terminal>();
   const seats = new Map<string, Seat>();
-  // Last notified set of failed injected device MCP servers per session, to avoid repeating notices on every turn.
+  // Last notified set of failed injected MCP servers per session, to avoid repeating notices on every turn.
   const mcpFailureNotified = new Map<string, string>();
+  // Session MCP routes belong to the ACP connection that last registered them, even with a different carrier.
+  const sessionMcps = new Map<string, SessionMcpRegistration & { peer: Peer; deviceId: string }>();
   // The connections that have said which local MCP servers their computer offers.
   const mcpOffered = new WeakSet<Tunnel>();
   const files =
@@ -383,6 +399,7 @@ export function createProxyServer(options: ServerOptions) {
     (sessionId, kind) => broadcast({ type: 'session.notice', sessionId, kind }),
   );
   const compactions = new IdleCompactions(store.directory, compactIdle);
+  let identity = readIdentity(store.directory);
   armCompactions();
   const graceMs = options.graceMs ?? (options.claude ? 300_000 : 0);
   let login: Login | undefined;
@@ -424,6 +441,23 @@ export function createProxyServer(options: ServerOptions) {
         (state) => broadcast({ type: 'service.update', ...state }),
       )
     : undefined;
+  const programDir = options.updates?.programDir;
+  const confinement = options.claude?.confinement;
+  // The Claude Code that conversations and terminals start; signing in and out stays with the bundled one.
+  const versions = options.claude
+    ? new ClaudeVersions({
+        root: options.claudeDir ?? (programDir ? join(programDir, 'claude') : undefined),
+        dataDir: options.dataDir,
+        bundled: options.claude.executable,
+        ...(confinement && {
+          launcher: (path: string) =>
+            confinedCli(options.dataDir, confinement, path, 'claude-custom'),
+        }),
+        publish: (state) => broadcast({ type: 'claude.versions', ...state }),
+      })
+    : undefined;
+  // The options a conversation's CLI starts with: the version chosen for conversations.
+  const chatClaude = () => ({ ...options.claude!, executable: versions!.executable('chat') });
   const throttle = new Throttle();
   const web = new WebAccess({
     database: store.database,
@@ -599,9 +633,9 @@ export function createProxyServer(options: ServerOptions) {
   // A session's commands run on the computer its project directory is on, whichever of the user's computers
   // asks; that computer has to be connected and its execution channel ready. One from before computers were
   // told apart becomes that of the first to use it. Gives the computer's ID.
-  function target(peer: Peer, session: Session) {
+  function target(peer: Peer | undefined, session: Session) {
     if (session.device?.id === serverDevice.id) return serverDevice.id;
-    const device = peer.browser ? undefined : deviceOf(peer);
+    const device = peer && !peer.browser ? deviceOf(peer) : undefined;
     if (!session.device) {
       // Before computers were told apart they were all Windows ones, and so is the session's project path.
       if (!device || platformOf(device) !== 'win32')
@@ -764,7 +798,12 @@ export function createProxyServer(options: ServerOptions) {
     try {
       const { session } = store.get(sessionId);
       if (session.activeRun || !session.device) return;
-      submit(undefined, { type: 'session.compact', requestId: randomUUID(), sessionId }, session);
+      submit(
+        undefined,
+        { type: 'session.compact', requestId: randomUUID(), sessionId },
+        session,
+        'idle',
+      );
       const run = runs.get(sessionId);
       if (run)
         emit(run, {
@@ -898,6 +937,8 @@ export function createProxyServer(options: ServerOptions) {
     run.decide?.(false);
     for (const decide of run.approvals.values()) decide(false);
     run.approvals.clear();
+    if (status === 'completed') advanceQueue(run.sessionId);
+    else queues.pause(run.sessionId);
   }
   // A native run ends through its own adapter, which reports what is known about in-flight tools first.
   function cancel(run: Run, reason: Words) {
@@ -914,14 +955,19 @@ export function createProxyServer(options: ServerOptions) {
   function nativeRoot(sessionId: string) {
     return store.get(sessionId).session.nativeRoot ?? sessionId;
   }
-  function deviceMcpInjection(deviceId: string, projectPath: string) {
+  function sessionMcpInjection(deviceId: string, sessionId: string, projectPath: string) {
     const seat = seats.get(deviceId);
-    if (!seat?.door) return undefined;
+    const registered = sessionMcps.get(sessionId);
+    const registrar = registered && seats.get(registered.deviceId)?.door;
     return resolveSessionMcp({
       deviceId,
       serverDeviceId: serverDevice.id,
-      door: seat.door,
-      getDeviceKey: () => store.mcpKey(seat.place),
+      door: seat?.door,
+      getDeviceKey: () => store.mcpKey(seat!.place),
+      registration:
+        registered && registrar?.sessionMcp
+          ? { ...registered, mcpPort: registrar.mcpPort }
+          : undefined,
       projectPath,
     });
   }
@@ -941,9 +987,9 @@ export function createProxyServer(options: ServerOptions) {
               configPath: join(sessionSshPath(store.directory, run.sessionId), 'config'),
               bin: join(sessionSshPath(store.directory, run.sessionId), 'bin'),
             };
-      const mcp = own ? deviceMcpInjection(run.device, session.projectPath) : undefined;
+      const mcp = sessionMcpInjection(run.device, session.id, session.projectPath);
       if (!mcp) mcpFailureNotified.delete(run.sessionId);
-      // A run of the user's computer may take up MCP servers the computer offers later (`refreshRunMcps`).
+      // A run may take up MCP servers offered later (`refreshRunMcp`).
       const onMcpFailed = (failed: string[]) => {
         const notice = trackMcpFailures(mcpFailureNotified, run.sessionId, failed);
         if (notice)
@@ -953,7 +999,7 @@ export function createProxyServer(options: ServerOptions) {
           });
       };
       const said = store.promptValues(run.sessionId);
-      const status = await runClaude(options.claude!, {
+      const status = await runClaude(chatClaude(), {
         sessionId: run.sessionId,
         nativeRoot: session.nativeRoot ?? session.id,
         projectPath: said.projectPath,
@@ -962,13 +1008,17 @@ export function createProxyServer(options: ServerOptions) {
           ? {
               mcpServers: mcp.servers,
               mcpDisplayNames: mcp.displayNames,
-              mcpPrompt: {
-                deviceKey: mcp.deviceKey,
-                deviceName: seats.get(run.device)?.place.name ?? session.device?.name,
-              },
+              ...(mcp.deviceKey
+                ? {
+                    mcpPrompt: {
+                      deviceKey: mcp.deviceKey,
+                      deviceName: seats.get(run.device)?.place.name ?? session.device?.name,
+                    },
+                  }
+                : {}),
             }
           : {}),
-        ...(own ? { onMcpFailed } : {}),
+        ...(own ? { onMcpFailed, onMcpReady: () => refreshRunMcp(run) } : {}),
         permissionMode: session.permissionMode,
         model: session.model,
         effort: session.effort,
@@ -1179,7 +1229,7 @@ export function createProxyServer(options: ServerOptions) {
     peer.socket.once('close', closed);
     try {
       const events = await readNativeStatus(
-        options.claude,
+        chatClaude(),
         store.directory,
         nativeRoot(command.sessionId),
         command.sessionId,
@@ -1301,7 +1351,7 @@ export function createProxyServer(options: ServerOptions) {
         autoModeRules(session.projectPath, execution, cwd),
         execution ? session.projectPath : undefined,
       );
-      const mcp = deviceMcpInjection(device, session.projectPath);
+      const mcp = sessionMcpInjection(device, session.id, session.projectPath);
       if (mcp) {
         const mcpConfigPath = join(directory, `${id}.mcp.json`);
         if (writeTerminalMcpConfig(mcpConfigPath, mcp.servers))
@@ -1312,14 +1362,14 @@ export function createProxyServer(options: ServerOptions) {
       completeOnboarding();
       const reach = sessionSsh(store.directory, session.id, ssh, session.device?.id);
       current.process = new NativeTerminal(
-        options.claude.executable,
+        versions!.executable('terminal'),
         terminalArguments(options.claude, session, {
           resume,
           settingsPath: current.continued.settingsPath,
           ...(current.continued.mcpConfigPath
             ? {
                 mcpConfigPath: current.continued.mcpConfigPath,
-                mcpPrompt: mcp
+                mcpPrompt: mcp?.deviceKey
                   ? {
                       deviceKey: mcp.deviceKey,
                       deviceName: seats.get(device)?.place.name ?? session.device?.name,
@@ -1401,6 +1451,8 @@ export function createProxyServer(options: ServerOptions) {
           terminals.delete(current.sessionId);
           // What the terminal's CLI did not compact before it ended is the service's again.
           if (compactions.settings.enabled) armCompaction(current.sessionId);
+          // What was queued meanwhile waits for the user, who may have ended the terminal to stop.
+          queues.pause(current.sessionId);
         },
       );
       record(
@@ -1430,7 +1482,10 @@ export function createProxyServer(options: ServerOptions) {
         rmSync(current.continued.hooksPath, { force: true });
         rmSync(current.continued.statusPath, { force: true });
       }
-      if (terminals.get(current.sessionId) === current) terminals.delete(current.sessionId);
+      if (terminals.get(current.sessionId) === current) {
+        terminals.delete(current.sessionId);
+        advanceQueue(current.sessionId);
+      }
       throw new DomainError('terminal_failed', phrase('service:terminal.startFailed'));
     }
   }
@@ -1691,6 +1746,7 @@ export function createProxyServer(options: ServerOptions) {
       if (command.type === 'session.delete') {
         store.delete(command.sessionId);
         mcpFailureNotified.delete(command.sessionId);
+        sessionMcps.delete(command.sessionId);
         rmSync(sessionSshPath(store.directory, command.sessionId), {
           recursive: true,
           force: true,
@@ -1789,17 +1845,52 @@ export function createProxyServer(options: ServerOptions) {
       mutations.delete(command.sessionId);
     }
   }
+  function submitItem(
+    session: Session,
+    item: QueueItem,
+    peer?: Peer,
+    origin: 'queue' | 'user' = 'queue',
+  ) {
+    const request = { sessionId: session.id, requestId: item.id };
+    submit(
+      peer,
+      item.compact
+        ? { type: 'session.compact', ...request }
+        : { type: 'message.send', ...request, text: item.text!, scenario: item.scenario ?? 'chat' },
+      session,
+      origin,
+    );
+  }
+  function queueAvailability(session: Session) {
+    if (terminals.has(session.id)) return 'terminal';
+    // Background tasks keep the run going: a task Claude waits on would have the next message cut in on its work.
+    return session.activeRun ? 'busy' : 'idle';
+  }
+  function advanceQueue(sessionId: string) {
+    if (closing) return;
+    const { session } = store.get(sessionId);
+    if (queueAvailability(session) === 'idle')
+      queues.next(sessionId, (item) => submitItem(session, item));
+  }
   // A message starts a run on the computer the session is on, or joins the native run going there. Compacting
-  // is the native /compact command sent as a message. The service compacts an idle session from no connection
-  // (`peer` absent; see `compactIdle`).
+  // is the native /compact command sent as a message. Only idle compaction is initiated by the service.
   function submit(
     peer: Peer | undefined,
     command: CommandOf<'message.send' | 'session.compact' | 'run.continue'>,
     session: Session,
+    origin: 'user' | 'queue' | 'idle' = 'user',
   ) {
-    if (command.type === 'session.compact' && !options.claude)
+    if (terminals.has(session.id))
+      throw new DomainError('native_busy', phrase('service:session.inCcdt'));
+    if (updates?.installing && command.type !== 'run.continue')
+      throw new DomainError('service_upgrading', phrase('service:update.upgrading'));
+    if (command.type === 'session.compact' && !options.claude && origin !== 'queue')
       throw new DomainError('native_unavailable', phrase('service:simulation.noCompaction'));
-    if (command.type === 'session.compact' && !store.hasNativeContext(command.sessionId))
+    if (
+      command.type === 'session.compact' &&
+      options.claude &&
+      !store.hasNativeContext(command.sessionId)
+    )
       throw new DomainError('native_context_missing', phrase('service:session.compactNoContext'));
     const continued = command.type === 'run.continue';
     if (continued && session.activeRun)
@@ -1836,7 +1927,7 @@ export function createProxyServer(options: ServerOptions) {
     }
     if (options.claude && mutations.size)
       throw new DomainError('native_busy', phrase('service:run.statusReading'));
-    const device = peer ? target(peer, session) : session.device!.id;
+    const device = origin === 'idle' ? session.device!.id : target(peer, session);
     room();
     peer?.subscriptions.add(command.sessionId);
     const run: Run = {
@@ -1844,7 +1935,7 @@ export function createProxyServer(options: ServerOptions) {
       sessionId: command.sessionId,
       device,
       connectionId: peer?.id ?? serverDevice.id,
-      unasked: !peer,
+      unasked: origin === 'idle',
       controller: new AbortController(),
       toolFinished: false,
       approvals: new Map(),
@@ -1873,7 +1964,7 @@ export function createProxyServer(options: ServerOptions) {
         ? native(run)
         : simulate(
             run,
-            { ...command, type: 'message.send', text, scenario },
+            { text, scenario, compact: command.type === 'session.compact' },
             {
               stepMs: options.stepMs ?? 110,
               projectPath: () => store.get(run.sessionId).session.projectPath,
@@ -2064,6 +2155,14 @@ export function createProxyServer(options: ServerOptions) {
           values: compactions.settings,
         });
         return undefined;
+      case 'identity.update':
+        identity = writeIdentity(store.directory, command.identity);
+        broadcast({
+          type: 'identity.state',
+          requestId: command.requestId,
+          identity: identity ?? null,
+        });
+        return undefined;
       case 'compaction.update': {
         const values = compactions.update(command.values);
         armCompactions();
@@ -2113,6 +2212,23 @@ export function createProxyServer(options: ServerOptions) {
           ...usage.sessionStats(command.sessionId),
         });
         return undefined;
+      case 'claude.versions.get':
+      case 'claude.versions.install':
+      case 'claude.versions.remove':
+      case 'claude.versions.use': {
+        if (!versions)
+          throw new DomainError('native_unavailable', phrase('service:claudeVersions.simulation'));
+        if (command.type === 'claude.versions.get' && command.check) void versions.check();
+        if (command.type === 'claude.versions.install') void versions.install(command.version);
+        if (command.type === 'claude.versions.remove') await versions.remove();
+        if (command.type === 'claude.versions.use') versions.use(command.uses);
+        send(peer, {
+          type: 'claude.versions',
+          requestId: command.requestId,
+          ...(await versions.state()),
+        });
+        return undefined;
+      }
       case 'service.update.check':
         if (!updates)
           throw new DomainError('updates_unavailable', phrase('service:update.untracked'));
@@ -2269,6 +2385,23 @@ export function createProxyServer(options: ServerOptions) {
       }
     }
     const { session } = store.get(command.sessionId);
+    if (command.type === 'session.mcp') {
+      updateSessionMcps(peer, session, command);
+      return session.id;
+    }
+    switch (command.type) {
+      case 'queue.add':
+      case 'queue.remove':
+      case 'queue.move':
+      case 'queue.send':
+      case 'queue.resume': {
+        // A message sent now is the user's, as if typed: it also answers a question Claude waits on.
+        queues.command(command, queueAvailability(session), (item) =>
+          submitItem(session, item, peer, command.type === 'queue.send' ? 'user' : 'queue'),
+        );
+        return session.id;
+      }
+    }
     // Native status reads leave the stored history available, including to other windows.
     const readingHistory =
       command.type === 'session.subscribe' || command.type === 'session.history';
@@ -2314,6 +2447,7 @@ export function createProxyServer(options: ServerOptions) {
             ),
             ...(reset ? { reset: true as const } : {}),
           },
+          { type: 'session.queue', sessionId: session.id, queue: store.queue(session.id) },
         ];
         // The history ends where the run's unfinished output begins.
         {
@@ -2361,11 +2495,6 @@ export function createProxyServer(options: ServerOptions) {
       )
     )
       throw new DomainError('native_busy', phrase('service:session.inCcdt'));
-    if (
-      updates?.installing &&
-      (command.type === 'message.send' || command.type === 'session.compact')
-    )
-      throw new DomainError('service_upgrading', phrase('service:update.upgrading'));
     switch (command.type) {
       case 'session.configure':
         broadcast({
@@ -2382,11 +2511,10 @@ export function createProxyServer(options: ServerOptions) {
         const device = destination(peer, command);
         if (session.activeRun && session.device?.id !== device.id)
           throw new DomainError('run_active', phrase('service:session.moveRunActive'));
+        const moved = store.move(command.sessionId, command.projectPath, device);
         if (session.device?.id !== device.id) mcpFailureNotified.delete(command.sessionId);
-        broadcast({
-          type: 'session.updated',
-          session: store.move(command.sessionId, command.projectPath, device),
-        });
+        if (device.id === serverDevice.id) sessionMcps.delete(command.sessionId);
+        broadcast({ type: 'session.updated', session: moved });
         announceProjects();
         break;
       }
@@ -2434,6 +2562,7 @@ export function createProxyServer(options: ServerOptions) {
         historyId: store.historyId,
         serverDeviceId: serverDevice.id,
         quota: quotas.current(),
+        identity,
         browser: {
           sessionId: peer.browser,
           serverDeviceId: serverDevice.id,
@@ -2493,6 +2622,7 @@ export function createProxyServer(options: ServerOptions) {
       historyId: store.historyId,
       serverDeviceId: serverDevice.id,
       quota: quotas.current(),
+      identity,
       ...(files?.state && auth.data.tunnel && options.tunnel ? { files: files.state } : {}),
     });
     send(peer, devices());
@@ -2646,6 +2776,21 @@ export function createProxyServer(options: ServerOptions) {
     announce();
     const seat = peer.device && seats.get(peer.device.id);
     if (seat?.door?.uses(tunnel)) refreshRunMcps(seat.device);
+  }
+  function updateSessionMcps(peer: Peer, session: Session, command: CommandOf<'session.mcp'>) {
+    const deviceId = deviceOf(peer).id;
+    if (session.device?.id === serverDevice.id)
+      throw new DomainError('mcp_server_session', phrase('service:session.mcpServerSession'));
+    const { registrationId, servers } = command;
+    if (servers.length && registrationId) {
+      sessionMcps.set(session.id, { peer, deviceId, registrationId, servers });
+    } else {
+      const old = sessionMcps.get(session.id);
+      if (!old || (registrationId && (old.peer !== peer || old.registrationId !== registrationId)))
+        return;
+      sessionMcps.delete(session.id);
+    }
+    refreshRunMcp(runs.get(session.id));
   }
   // Client-held background services on a computer, reported as a full snapshot over the carrier's control connection.
   function offerBg(peer: Peer, services: BgOffer['services']) {
@@ -3044,26 +3189,28 @@ export function createProxyServer(options: ServerOptions) {
         };
     }
   }
-  // The runs of a computer take up the local MCP servers it offers now, through the connection its commands go by,
-  // without waiting for the CLI to start again; a terminal keeps those it started with.
-  function refreshRunMcps(device: string) {
-    for (const run of runs.values()) {
-      if (run.device !== device || !run.controls.setMcpServers) continue;
-      let projectPath: string;
-      try {
-        projectPath = store.get(run.sessionId).session.projectPath;
-      } catch {
-        continue;
-      }
-      const mcp = deviceMcpInjection(device, projectPath);
-      track(
-        run.controls
-          .setMcpServers(mcp?.servers ?? {}, mcp?.displayNames ?? {})
-          .catch((error: Error) => {
-            console.warn(`MCP servers of session ${run.sessionId} not updated: ${error.message}`);
-          }),
-      );
+  // A run takes up the current device and session MCP servers immediately. A terminal reads its config at startup.
+  function refreshRunMcp(run: Run | undefined) {
+    if (!run?.controls.setMcpServers) return;
+    let projectPath: string;
+    try {
+      projectPath = store.get(run.sessionId).session.projectPath;
+    } catch {
+      return;
     }
+    const mcp = sessionMcpInjection(run.device, run.sessionId, projectPath);
+    track(
+      run.controls
+        .setMcpServers(mcp?.servers ?? {}, mcp?.displayNames ?? {})
+        .catch((error: Error) => {
+          console.warn(`MCP servers of session ${run.sessionId} not updated: ${error.message}`);
+        }),
+    );
+  }
+  function refreshRunMcps(device: string) {
+    for (const run of runs.values())
+      if (run.device === device || sessionMcps.get(run.sessionId)?.deviceId === device)
+        refreshRunMcp(run);
   }
   // Claude's forward requests waiting for the user's answer, by request ID, one per computer at a time; and where
   // the service takes them (forward-command.ts).
@@ -3262,13 +3409,15 @@ export function createProxyServer(options: ServerOptions) {
     const seat = seats.get(peer.device.id);
     if (!seat?.door) return;
     await seat.opening;
+    const hadSessionMcp = seat.door.sessionMcp;
     if (peers.has(peer) && seat.peers.has(peer)) {
       seat.door.use(peer.tunnel);
       if (peer.tunnel.bg.length) settleBgWaiters(seat.device, seatBg(seat));
     }
     announce();
     // One that has not said yet does so once it is ready, and the runs take its servers up then.
-    if (mcpOffered.has(peer.tunnel)) refreshRunMcps(seat.device);
+    if (mcpOffered.has(peer.tunnel) || hadSessionMcp !== seat.door.sessionMcp)
+      refreshRunMcps(seat.device);
   }
   // Nothing more is kept for a computer: its runs end and its door closes.
   function vacate(seat: Seat, reason: Words) {
@@ -3292,6 +3441,12 @@ export function createProxyServer(options: ServerOptions) {
   // link is shown again to the connection that comes back; the sign-in ends by itself after its timeout.
   function release(peer: Peer) {
     peers.delete(peer);
+    const withdrawn: string[] = [];
+    for (const [sessionId, registration] of sessionMcps) {
+      if (registration.peer !== peer) continue;
+      sessionMcps.delete(sessionId);
+      withdrawn.push(sessionId);
+    }
     for (const ask of forwardAsks.values()) if (ask.peer === peer) ask.answer();
     for (const ask of bgAsks.values()) if (ask.peer === peer) ask.resolve(undefined);
     peer.history?.cancel();
@@ -3305,8 +3460,11 @@ export function createProxyServer(options: ServerOptions) {
       }
     const seat = peer.device && seats.get(peer.device.id);
     if (seat?.peers.delete(peer)) {
-      if (seat.door?.uses(peer.tunnel))
+      if (peer.tunnel && seat.door?.uses(peer.tunnel)) {
+        const hadSessionMcp = seat.door.sessionMcp;
         seat.door.use([...seat.peers].findLast((other) => other.tunnel?.ssh)?.tunnel);
+        if (hadSessionMcp !== seat.door.sessionMcp) refreshRunMcps(seat.device);
+      }
       if (!seat.peers.size) {
         markBgDeviceAway(seat.device, peer.left);
         const waiting =
@@ -3327,6 +3485,7 @@ export function createProxyServer(options: ServerOptions) {
           );
       }
     }
+    for (const sessionId of withdrawn) refreshRunMcp(runs.get(sessionId));
     if (peer.tunnel) track(peer.tunnel.close(), tunnelTasks);
     for (const socket of fileConnections.get(peer.id) ?? []) socket.terminate();
     fileConnections.delete(peer.id);

@@ -197,8 +197,8 @@ export type Resources = {
   };
   cli: {
     help: {
-      main: 'ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的原版 Claude Code，与图形客户端共用会话。\n\n用法：\n  ccdt                   接着当前目录这个项目最近的会话；没有就新建\n  ccdt -r                从当前项目的会话里选一个打开（加 --all 从全部会话里选）\n  ccdt new [标题]        在当前目录新建会话\n  ccdt sessions [--all]  列出当前项目的会话；--all 列出全部；--json 输出 JSON\n  ccdt online            不开终端，让这台电脑保持在线，Claude 可以在这里执行命令、留后台服务；\n                         断线自动重连，Ctrl+C 结束。无图形界面的服务器上可放到后台运行\n  ccdt forward           端口转发：列出；add <端口> <地址> [名称] 添加，remove 删除，on|off 开关；\n                         添加和打开须在终端里确认\n  ccdt mcp               本机 MCP：list 列出，get 查看，add|add-json 添加，remove 删除，enable|disable 开关；\n                         写法同 claude mcp，修改后即时生效\n  ccdt usage [--here]    订阅额度与调用统计；--here 只统计这台电脑\n  ccdt config            查看和修改设置：在终端里用方向键逐项选择\n  ccdt config 名称 [值]  查看或修改一项，供脚本使用；值写 default 恢复默认\n  ccdt server            已登录的服务端：选一个作为默认连接的，或登录新的\n  ccdt login [wss 地址]  登录服务端；不写地址时从图形客户端保存的里选。--fingerprint 证书指纹，\n                         --token-stdin 从标准输入读凭据，--no-save 不保存\n  ccdt logout            退出一个服务端（登录了几个时先选），其他的不受影响\n  ccdt open <会话 ID>    按 ID 打开（ID 可只写开头几位），供脚本使用\n  ccdt upgrade [--yes]   升级服务端（升级前会问；--yes 不问），再把 ccdt 换成与服务端相同的版本；\n                         有会话正在运行时会说明，可以选择强行升级（--force 不问）\n  ccdt upgrade --check   只检查有没有新版本\n  ccdt --version         版本，须与服务端相同\n\n供程序和其他 agent 使用（写法同 claude -p；详见 ccdt help agents）：\n  ccdt -p "任务"         在当前目录的项目里新建会话、发出任务，这一轮结束后输出 Claude 的回复\n                         -c 接最近的会话，-r <会话> 接指定的会话，--bg 发出后立即返回\n  ccdt status <会话>     在做什么、在等什么、任务清单做到哪\n  ccdt tell <会话> "…"   追加指示：运行中就加进正在进行的这一轮\n  ccdt wait <会话>       等到这一轮结束，或 Claude 等人批准、回答\n  ccdt approve|deny <会话>  批准或拒绝 Claude 等待的请求，再等到它下次停下；ccdt answer <会话> "答案" 回答提问\n  ccdt logs <会话>       最近的对话和工具调用\n  ccdt stop <会话>       停止正在进行的这一轮；会话开在 ccdt 终端里时关闭终端\n  ccdt mute|unmute <会话>  免打扰：各窗口不提醒、插件不推送这个会话；unmute 恢复\n  ccdt acp               作为 ACP（Agent Client Protocol）agent 运行，供 Zed、JetBrains、acpx 等接入\n\n选项：\n  -s                     先选服务端，再做后面的事，如 ccdt -s -r\n  --server <名称>        直接指定服务端：图形客户端里的连接名、主机名或地址，写出能区分的一段即可\n不指定时连接上一次连接的服务端。\n\n用法和本地的 claude 一样：窗口开着它就一直运行，断网会自动接回；退出 Claude Code 或关掉窗口就结束。';
-      agents: 'ccdt 供程序和其他 agent 使用：把任务交给服务端上的 Claude Code，跟进到它完成。\n会话和图形客户端里的是同一个：窗口里能看到它在做什么，也能插话、批准。\n\n派发（写法同 claude -p）：\n  ccdt -p "任务" [选项]\n    默认在当前目录的项目里新建会话；-c 接这个项目最近的会话；-r <会话> 接指定会话\n    --bg                    发出后立即返回会话 ID，不等结果\n    --output-format text|json|stream-json   默认 text：只输出 Claude 最后的回复；\n                            stream-json 逐行输出文字、思考、工具调用与结果、状态\n    --permission-mode auto|default|plan|acceptEdits|bypassPermissions\n    --model <模型>  --effort low|medium|high|xhigh|max  --title <标题>\n    --timeout <秒>          最多等这么久；到时仍在运行就返回（退出码 6）\n  任务也可以从标准输入传入：echo "任务" | ccdt -p\n\n跟进（<会话> 写会话 ID，可只写开头几位）：\n  ccdt status <会话> [--json]     在做什么、在等什么、任务清单做到哪\n  ccdt wait <会话> [--timeout 秒] [--output-format …]   等到这一轮结束或需要人处理\n  ccdt tell <会话> "补充"          追加指示；Claude 正在做时加进这一轮，用来中途纠偏\n  ccdt approve <会话> [--mode auto|acceptEdits|default]   批准请求；--mode 只用于计划\n  ccdt deny <会话> ["意见"]        拒绝；对计划，意见是让它怎么改\n  ccdt answer <会话> "答案1" ["答案2" …]   按顺序回答 Claude 的提问；多选用逗号隔开\n  ccdt logs <会话> [--last N] [--json]   最近 N 条（默认 20）对话和工具调用\n  ccdt stop <会话>                停止这一轮；会话开在 ccdt 终端里时关闭终端\n  ccdt mute|unmute <会话>         免打扰或恢复：派发的会话不想打扰人时用\n  ccdt sessions [--all] --json    列出会话\n\n本机 MCP（写法同 claude mcp，非交互即可执行，改完即时生效）：\n  ccdt mcp list [--json] [--server <名称>]        列出这台电脑配置的 MCP（密钥已打码）\n  ccdt mcp get <名称> [--json] [--server <名称>]  查看一项配置（密钥已打码）\n  ccdt mcp add [选项] <名称> <命令|URL> [-- 参数…]  添加：-t stdio|http|sse、-e KEY=VAL、-H "K: V"、--cwd、--server、--all-services\n  ccdt mcp add-json [--server <名称>|--all-services] <名称> <JSON|->  用 JSON 添加（- 表示从标准输入读）\n  ccdt mcp remove <名称>                          删除\n  ccdt mcp enable|disable [--server <名称>|--all-services] <名称>     开关\n  新加的默认只给当前服务端用，enable/disable 默认只改当前服务端；--server 指定服务端，--all-services 给所有服务端。\n\nACP：会说 Agent Client Protocol 的编辑器和 agent（Zed、JetBrains、acpx 等）把 ccdt acp 配成 agent 命令即可，\n会话就在启动它的目录对应的项目里。\n\n退出码：0 完成（或 --bg 已发出）；2 在等批准、回答或终端里的确认；3 失败；4 已停止；5 连不上或未登录；\n6 到 --timeout 时仍在运行；1 其他错误。结果在标准输出，说明和下一步该怎么做在标准错误。\n\njson 结果：{"session_id","state","result","is_error","approval"?}。state 为 completed、background（这一轮\n结束，后台任务还在运行，完成后 Claude 会自动接着做）、awaiting_approval、awaiting_answer、awaiting_terminal（ccdt 终端在等确认）、\nfailed、cancelled 或 running。approval 说明在等什么：{"kind":"tool","tool","input","reason"?}、{"kind":"plan","plan"}\n或 {"kind":"question","questions":[{"question","options","multiSelect"}]}。\n\n审批：Claude 请求批准或提问时，ccdt -p 和 ccdt wait 停下来，交给调用方用 approve、deny、answer 处理。\n这三个命令回复后像 ccdt -p 一样接着等、输出结果、退出码相同，等待期间提供这台电脑的执行通道；\n加 --bg 只回复不等（之后命令要在这台电脑上运行时，需图形客户端或 ccdt online 开着）。\n图形客户端里同时也能处理，谁先回答算谁的。要少被问，派发时带 --permission-mode。\n\n会话开在 ccdt 终端里时：tell、-p -r 和 acp 像在终端里输入一样发进去（Claude 正在做时加进这一轮），\nwait 等到 Claude 说完；终端在等确认时返回 awaiting_terminal，要在终端里处理。\n\n用法提示：\n- 任务长时，把 ccdt -p 放进你自己的后台任务里跑，它结束时你就会得知；或用 --bg 发出，之后 ccdt wait。\n- Claude 在哪台电脑上执行命令：会话所在的那台，新建的会话就是运行 ccdt 的这台。\n  ccdt -p 等待期间自己提供这台电脑的执行通道；用 --bg 发出后，要有图形客户端或 ccdt online 开着。\n- 从服务端发到这台电脑的命令里，ccdt 默认用那个服务端（不改用户的默认服务端）；没有登录那个服务端时会报错，用 --server 指定。';
+      main: 'ccdt：在自己的终端里使用 CC Desk Tunnel 服务端上的原版 Claude Code，与图形客户端共用会话。\n\n用法：\n  ccdt                   接着当前目录这个项目最近的会话；没有就新建\n  ccdt -r                从当前项目的会话里选一个打开（加 --all 从全部会话里选）\n  ccdt new [标题]        在当前目录新建会话\n  ccdt sessions [--all]  列出当前项目的会话；--all 列出全部；--json 输出 JSON\n  ccdt online            不开终端，让这台电脑保持在线，Claude 可以在这里执行命令、留后台服务；\n                         断线自动重连，Ctrl+C 结束。无图形界面的服务器上可放到后台运行\n  ccdt forward           端口转发：列出；add <端口> <地址> [名称] 添加，remove 删除，on|off 开关；\n                         添加和打开须在终端里确认\n  ccdt mcp               本机 MCP：list 列出，get 查看，add|add-json 添加，remove 删除，enable|disable 开关；\n                         写法同 claude mcp，修改后即时生效\n  ccdt usage [--here]    订阅额度与调用统计；--here 只统计这台电脑\n  ccdt config            查看和修改设置：在终端里用方向键逐项选择\n  ccdt config 名称 [值]  查看或修改一项，供脚本使用；值写 default 恢复默认\n  ccdt server            已登录的服务端：选一个作为默认连接的，或登录新的\n  ccdt login [wss 地址]  登录服务端；不写地址时从图形客户端保存的里选。--fingerprint 证书指纹，\n                         --token-stdin 从标准输入读凭据，--no-save 不保存\n  ccdt logout            退出一个服务端（登录了几个时先选），其他的不受影响\n  ccdt open <会话 ID>    按 ID 打开（ID 可只写开头几位），供脚本使用\n  ccdt upgrade [--yes]   升级服务端（升级前会问；--yes 不问），再把 ccdt 换成与服务端相同的版本；\n                         有会话正在运行时会说明，可以选择强行升级（--force 不问）\n  ccdt upgrade --check   只检查有没有新版本\n  ccdt --version         版本，须与服务端相同\n\n供程序和其他 agent 使用（写法同 claude -p；详见 ccdt help agents）：\n  ccdt -p "任务"         在当前目录的项目里新建会话、发出任务，这一轮结束后输出 Claude 的回复\n                         -c 接最近的会话，-r <会话> 接指定的会话，--bg 发出后立即返回，\n                         --queue 排进队列，等前面的做完再作为新的一轮发出\n  ccdt status <会话>     在做什么、在等什么、任务清单做到哪\n  ccdt tell <会话> "…"   追加指示：运行中就加进正在进行的这一轮；--queue 改为排队\n  ccdt wait <会话>       等到这一轮结束，或 Claude 等人批准、回答\n  ccdt approve|deny <会话>  批准或拒绝 Claude 等待的请求，再等到它下次停下；ccdt answer <会话> "答案" 回答提问\n  ccdt logs <会话>       最近的对话和工具调用\n  ccdt stop <会话>       停止正在进行的这一轮；会话开在 ccdt 终端里时关闭终端\n  ccdt mute|unmute <会话>  免打扰：各窗口不提醒、插件不推送这个会话；unmute 恢复\n  ccdt acp               作为 ACP（Agent Client Protocol）agent 运行，供 Zed、JetBrains、acpx 等接入\n\n选项：\n  -s                     先选服务端，再做后面的事，如 ccdt -s -r\n  --server <名称>        直接指定服务端：图形客户端里的连接名、主机名或地址，写出能区分的一段即可\n不指定时连接上一次连接的服务端。\n\n用法和本地的 claude 一样：窗口开着它就一直运行，断网会自动接回；退出 Claude Code 或关掉窗口就结束。';
+      agents: 'ccdt 供程序和其他 agent 使用：把任务交给服务端上的 Claude Code，跟进到它完成。\n会话和图形客户端里的是同一个：窗口里能看到它在做什么，也能插话、批准。\n\n派发（写法同 claude -p）：\n  ccdt -p "任务" [选项]\n    默认在当前目录的项目里新建会话；-c 接这个项目最近的会话；-r <会话> 接指定会话\n    --bg                    发出后立即返回会话 ID，不等结果\n    --queue                 排进会话的队列：前面的这一轮（和排着的）做完后作为新的一轮发出，\n                            等的就是它那一轮；会话空闲、队列为空时立即发出\n    --output-format text|json|stream-json   默认 text：只输出 Claude 最后的回复；\n                            stream-json 逐行输出文字、思考、工具调用与结果、状态\n    --permission-mode auto|default|plan|acceptEdits|bypassPermissions\n    --model <模型>  --effort low|medium|high|xhigh|max  --title <标题>\n    --timeout <秒>          最多等这么久；到时仍在运行就返回（退出码 6）\n  任务也可以从标准输入传入：echo "任务" | ccdt -p\n\n跟进（<会话> 写会话 ID，可只写开头几位）：\n  ccdt status <会话> [--json]     在做什么、在等什么、任务清单做到哪\n  ccdt wait <会话> [--timeout 秒] [--output-format …]   等到这一轮结束或需要人处理\n  ccdt tell <会话> "补充"          追加指示；Claude 正在做时加进这一轮，用来中途纠偏；\n                                  加 --queue 改为排队，等这一轮做完再发\n  ccdt approve <会话> [--mode auto|acceptEdits|default]   批准请求；--mode 只用于计划\n  ccdt deny <会话> ["意见"]        拒绝；对计划，意见是让它怎么改\n  ccdt answer <会话> "答案1" ["答案2" …]   按顺序回答 Claude 的提问；多选用逗号隔开\n  ccdt logs <会话> [--last N] [--json]   最近 N 条（默认 20）对话和工具调用\n  ccdt stop <会话>                停止这一轮；会话开在 ccdt 终端里时关闭终端\n  ccdt mute|unmute <会话>         免打扰或恢复：派发的会话不想打扰人时用\n  ccdt sessions [--all] --json    列出会话\n\n本机 MCP（写法同 claude mcp，非交互即可执行，改完即时生效）：\n  ccdt mcp list [--json] [--server <名称>]        列出这台电脑配置的 MCP（密钥已打码）\n  ccdt mcp get <名称> [--json] [--server <名称>]  查看一项配置（密钥已打码）\n  ccdt mcp add [选项] <名称> <命令|URL> [-- 参数…]  添加：-t stdio|http|sse、-e KEY=VAL、-H "K: V"、--cwd、--server、--all-services\n  ccdt mcp add-json [--server <名称>|--all-services] <名称> <JSON|->  用 JSON 添加（- 表示从标准输入读）\n  ccdt mcp remove <名称>                          删除\n  ccdt mcp enable|disable [--server <名称>|--all-services] <名称>     开关\n  新加的默认只给当前服务端用，enable/disable 默认只改当前服务端；--server 指定服务端，--all-services 给所有服务端。\n\nACP：会说 Agent Client Protocol 的编辑器和 agent（Zed、JetBrains、acpx 等）把 ccdt acp 配成 agent 命令即可，\n会话就在启动它的目录对应的项目里。\n\n退出码：0 完成（或 --bg 已发出）；2 在等批准、回答或终端里的确认；3 失败；4 已停止（排着的消息因队列暂停或被撤回而没发出也是 4）；5 连不上或未登录；\n6 到 --timeout 时仍在运行；1 其他错误。结果在标准输出，说明和下一步该怎么做在标准错误。\n\njson 结果：{"session_id","state","result","is_error","approval"?,"queued"?}。state 为 completed、background（这一轮\n结束，后台任务还在运行，完成后 Claude 会自动接着做）、awaiting_approval、awaiting_answer、awaiting_terminal（ccdt 终端在等确认）、\nfailed、cancelled、running，以及 --queue 时的 queue_paused（队列暂停，这条还排着）、withdrawn（被撤回）。\nqueued 是会话队列里还排着的：{"count","paused"}，ccdt status --json 里也有。\napproval 说明在等什么：{"kind":"tool","tool","input","reason"?}、{"kind":"plan","plan"}\n或 {"kind":"question","questions":[{"question","options","multiSelect"}]}。\n\n审批：Claude 请求批准或提问时，ccdt -p 和 ccdt wait 停下来，交给调用方用 approve、deny、answer 处理。\n这三个命令回复后像 ccdt -p 一样接着等、输出结果、退出码相同，等待期间提供这台电脑的执行通道；\n加 --bg 只回复不等（之后命令要在这台电脑上运行时，需图形客户端或 ccdt online 开着）。\n图形客户端里同时也能处理，谁先回答算谁的。要少被问，派发时带 --permission-mode。\n\n会话开在 ccdt 终端里时：tell、-p -r 和 acp 像在终端里输入一样发进去（Claude 正在做时加进这一轮），\nwait 等到 Claude 说完；终端在等确认时返回 awaiting_terminal，要在终端里处理。\n\n用法提示：\n- 任务长时，把 ccdt -p 放进你自己的后台任务里跑，它结束时你就会得知；或用 --bg 发出，之后 ccdt wait。\n- Claude 在哪台电脑上执行命令：会话所在的那台，新建的会话就是运行 ccdt 的这台。\n  ccdt -p 等待期间自己提供这台电脑的执行通道；用 --bg 发出后，要有图形客户端或 ccdt online 开着。\n- 从服务端发到这台电脑的命令里，ccdt 默认用那个服务端（不改用户的默认服务端）；没有登录那个服务端时会报错，用 --server 指定。';
     };
     cancelled: '已取消。';
     unknownCommand: '没有这个命令：{{command}}';
@@ -420,6 +420,13 @@ export type Resources = {
         title: 'ccdt 的语言';
         detail: 'ccdt 输出的语言；跟随系统时按 LANG 等环境变量';
       };
+      claude: {
+        group: '版本';
+        detail: '自带 {{bundled}}，npm 最新 {{latest}}。填版本号或 latest 安装，none 卸载';
+        words: '{{title}}：填版本号（如 2.1.337）、latest 或 none';
+        installing: '正在安装，需要几分钟…';
+        notDone: '安装还没结束，稍后用 ccdt config 查看';
+      };
     };
     sessions: {
       device: '（{{name}}）';
@@ -487,6 +494,9 @@ export type Resources = {
       failed: '运行失败。';
       cancelled: '运行已停止。';
       terminalWaiting: '终端在等你确认，到终端里处理；之后 ccdt wait {{id}} 接着等。';
+      queuePaused: '队列已暂停（停止、出错或服务重启后），这条还排着没发：在图形客户端点「继续」接着发，之后 ccdt wait {{id}} 等结果。';
+      withdrawn: '这条排着的消息被撤回或删除了，没有发出。';
+      queuedAfter_other: '队列里还有 {{count}} 条，接着会各作为新的一轮发出。';
     };
     task: {
       uncarried: 'Claude 在这台电脑上执行命令要靠它的连接：保持图形客户端或 ccdt online 开着。';
@@ -510,6 +520,8 @@ export type Resources = {
       answerCount_other: 'Claude 问了 {{count}} 个问题，要按顺序给 {{count}} 个答案：';
       muted: '已设免打扰：各窗口不再提醒，插件不再推送。';
       unmuted: '已取消免打扰。';
+      queued_other: '已排进队列，排在第 {{count}} 条，前面的做完后作为新的一轮发出。要等它的结果，用 ccdt -p -r {{id}} --queue "…" 排。';
+      queuedPaused_other: '已排进队列，排在第 {{count}} 条，但队列已暂停：在图形客户端点「继续」接着发。';
     };
     status: {
       line: '{{title}}（{{id}}）：{{state}}';
@@ -525,6 +537,8 @@ export type Resources = {
       reply: 'Claude 最后说：{{reply}}';
       tasks: '任务清单：完成 {{done}}/{{count}}';
       tasksNow: '任务清单：完成 {{done}}/{{count}}，正在做：{{now}}';
+      queued_other: '排队：{{count}} 条，前面的做完后逐条发出';
+      queuedPaused_other: '排队：{{count}} 条，已暂停（在图形客户端点「继续」接着发）';
     };
     logs: {
       status: '（{{status}}）';
@@ -565,6 +579,8 @@ export type Resources = {
       };
       options: '（{{options}}）';
       replyToAnswer: '（直接回复即可回答。）';
+      question: '问题 {{number}}';
+      questions: 'Claude 有 {{number}} 个问题';
       plan: {
         auto: '批准，自动执行';
         acceptEdits: '批准，自动接受编辑';
@@ -575,7 +591,9 @@ export type Resources = {
       reject: '拒绝';
       replyFailed: '回复审批失败：{{reason}}';
       noSession: '没有这个会话：{{id}}';
-      mcpIgnored: 'ccdt acp 暂不连接客户端传来的 MCP 服务（{{names, series}}）。';
+      mcpUnavailable: '当前连接无法接入客户端为这个会话提供的 MCP 服务。';
+      mcpInvalid: '客户端提供的 MCP 服务配置无效。';
+      mcpFailed: '无法为这个会话接入客户端提供的 MCP 服务。';
       noOption: '没有这个选项：{{id}}';
       noValue: '{{option}}没有这个值：{{value}}';
       noText: '提示里没有内容。';
@@ -1317,6 +1335,11 @@ export type Resources = {
       searchHint: '换个说法试试，比如“额度”“其他电脑”“连不上”。';
     };
     figures: {
+      queue: {
+        first: '跑一遍测试，有失败就修好';
+        second: '把这次的改动写成提交说明';
+        draft: '再看看手机上的布局';
+      };
       anotherComputer: '另一台电脑';
       runsOn: '在 {{device}} 上执行';
       default: '默认';
@@ -1518,7 +1541,7 @@ export type Resources = {
       conversation: {
         title: '对话技巧';
         lead: '和用 Claude Code 一样说话，这里多了几样顺手的东西。';
-        words: '追加 停止 继续 斜杠 命令 skills 附件 截图 图片 粘贴 模型 推理强度 快捷键 查找';
+        words: '追加 停止 继续 斜杠 命令 skills 附件 截图 图片 粘贴 模型 推理强度 快捷键 查找 排队 队列';
         blocks: {
           list1: readonly [
             '**运行中也能说**：Claude 在做时直接发消息，会加进正在进行的这一轮，用来纠偏或补充。',
@@ -1532,6 +1555,9 @@ export type Resources = {
             title: '状态点停下、写着多久没有输出';
             text: '只说明这段时间没有新消息传来，不代表出了问题；跑长命令时常这样。';
           };
+          queue: '排队发送';
+          queueActions: readonly ['打开外观设置', '打开快捷键设置'];
+          queueUsage: '插话加进正在进行的这一轮；排队则等这一轮做完，再作为新的一轮发出。运行中按 [[queueSend]] 或长按发送键排队（设置的“外观”里可以改成 Enter 排队），每轮发一条，压缩上下文也可排队。排着的消息显示在输入框上方。按住左侧拖动柄排序，也可立即插话、撤回修改或删除。停止、出错或服务重启后队列暂停，点队列上方的「继续」接着发，会话列表里也标着。还在等后台任务做完时，队列上方会写明。会话开在 `ccdt` 终端里时，排着的消息等终端关掉后暂停，同样点「继续」接着发。';
           tasks: '任务清单';
           p2: '较长的工作，Claude 会先列出步骤，做完一步勾一步。没做完时清单显示在输入框上方，点标题可以折叠；`ccdt status` 和 ACP 编辑器里也看得到进度。较新的模型本来不列清单，本服务替它打开了；不需要时在 CLI 设置里关掉“任务清单”。';
           prompts1: {
@@ -1546,6 +1572,7 @@ export type Resources = {
           keys: '快捷键';
         };
         news: {
+          queue: '消息和上下文压缩可以排队，每轮发一条。';
           p2: '任务清单显示在输入框上方';
         };
       };
@@ -1666,6 +1693,7 @@ export type Resources = {
         blocks: {
           list1: readonly [
             '**接入**：在另一台电脑上装图形客户端，登录同一个服务端。没有图形界面的机器用 [ccdt online](#always-online)。',
+            '**那台在线时**：会话照常操作，命令在那台执行。输入框上方的提示可以关掉，关掉后那里显示那台电脑的名字，点它提示回来；接到本机、分叉也在会话的右键菜单里。',
             '**那台离线时**：会话只能查看，可以接到本机继续，或分叉到本机。',
           ];
           list2: readonly [
@@ -2073,7 +2101,7 @@ export type Resources = {
             head: readonly ['跟进', '作用'];
             rows: readonly [
               readonly ['`ccdt status <会话>`', '在做什么、在等什么、任务清单做到哪'],
-              readonly ['`ccdt tell <会话> "…"`', '中途追加指示'],
+              readonly ['`ccdt tell <会话> "…"`', '中途追加指示；加 `--queue` 等这一轮做完再发'],
               readonly ['`ccdt wait <会话>`', '等到这一轮结束'],
               readonly ['`ccdt approve` · `deny`', 'Claude 要批准时（退出码 2），由调用方回答'],
             ];
@@ -2086,8 +2114,8 @@ export type Resources = {
       };
       acp: {
         title: '在编辑器里用（ACP）';
-        lead: 'Zed、JetBrains、acpx 等支持 ACP 的工具，把 ccdt acp 配成 agent，就能在编辑器里用服务端上的 Claude。';
-        words: 'ACP Zed JetBrains acpx 编辑器 IDE';
+        lead: 'Zed、JetBrains、T3 Code、acpx 等支持 ACP 的工具，把 ccdt acp 配成 agent，就能在编辑器里用服务端上的 Claude。';
+        words: 'ACP Zed JetBrains T3 Code acpx 编辑器 IDE MCP 会话工具';
         blocks: {
           code1: {
             label: 'Zed：settings.json';
@@ -2099,10 +2127,11 @@ export type Resources = {
           };
           list1: readonly [
             '会话建在编辑器打开的文件夹对应的项目里，这里同样看得到。',
+            '编辑器提供的 MCP 服务（stdio、Streamable HTTP 或 SSE）仅供新建或载入的会话使用；编辑器连着期间，其他窗口里的同一会话也能用。再次载入时更新清单，关闭会话或断开编辑器连接时撤销。请求头和环境变量只保存在运行 ccdt acp 的电脑内存中。服务端本机的会话不接入这些服务，只用服务端自己的 MCP 配置。',
             '审批变成编辑器里的权限请求；模型、推理强度和审批模式在编辑器里直接选。',
-            'Claude 的任务清单作为 ACP 的计划（plan）交给编辑器，上下文用了多少作为用量更新（usage_update）交给编辑器，编辑器支持就会显示。',
+            'Claude 的任务清单作为 ACP 的计划（plan）交给编辑器；上下文用了多少、会话累计的估算费用作为用量更新（usage_update），每轮用了多少 token 随这一轮的回复一起交给编辑器。编辑器支持就会显示。',
             '编辑器里发的图片保存在这台电脑上，提示超过 16,000 字时，编辑器附带的文件内容（放不下时整段提示）也一样，由 Claude 经执行通道读取，与图形客户端粘贴截图相同，载入的会话在别的电脑上也能读到；工具返回的图片也会交给编辑器。',
-            'ACP 没有“提问”：Claude 的问题作为回复显示，下一条消息就是回答。',
+            'Claude 提问时，编辑器支持表单（ACP 的 elicitation）就弹出表单来答；不支持的，问题作为回复显示，下一条消息就是回答。',
             '不能往进行中的一轮追加内容，要纠偏就取消后重发。',
           ];
           note1: {
@@ -2200,9 +2229,23 @@ export type Resources = {
             ];
           };
           actions1: readonly ['打开 CLI 设置'];
+          version: '换用其他版本的 Claude Code';
+          p2: '服务端自带的 Claude Code 和每个版本一起测试，默认用它。想先用上新版本的功能或模型，可以在 [CLI 设置](settings:claude)顶部另装一个自定义版本（Docker 部署的服务端）：';
+          list1: readonly [
+            '**安装**：一键装 npm 上的最新版，或填版本号装指定版本。自定义版本只有一个，装新的会替换旧的。',
+            '**选用**：“对话使用”管客户端和浏览器里的会话，“终端使用”管 `ccdt` 打开的终端，可以分开选。对之后启动的会话生效，进行中的不受影响。同一个会话换版本后接着聊，记录照常互通。',
+            '**退回**：随时切回自带版本，或卸载自定义版本；自带版本一直都在。',
+            '**在终端里**：`ccdt config claude.custom latest` 装最新版（或填版本号），`none` 卸载；`ccdt config claude.chat custom`、`claude.terminal` 选用。',
+            '**保存**：装在服务端的数据目录里，重启、升级服务端后还在，约占 800 MB。被替换或卸载的版本在服务端下次启动时清除。Claude Code 自己的自动更新仍然关闭，版本只在你装的时候变。',
+          ];
+          note1: {
+            title: '自定义版本没有经过本服务测试';
+            text: 'Claude Code 更新后，对话记录、钩子或控制方式的变化可能让消息显示、审批等出错。遇到问题先切回自带版本。登录和退出账号一直用自带版本。';
+          };
         };
         news: {
           tip2: '界面有了英文，默认跟随系统';
+          p2: '可以另装一个自定义版本的 Claude Code，对话和终端分别选用';
         };
       };
       context: {
@@ -2590,13 +2633,13 @@ export type Resources = {
       background: {
         title: '后台、通知与断线';
         lead: '关掉窗口不会断开；任务完成或要你处理时会通知你，也能推送到手机。';
-        words: '托盘 后台 通知 断线 重连 睡眠 多个服务端 窗口 推送 手机 免打扰 静音 电脑 不提醒';
+        words: '托盘 后台 通知 断线 重连 睡眠 多个服务端 窗口 推送 手机 免打扰 静音 电脑 不提醒 服务端标识 名称 颜色 图标 区分 切换';
         blocks: {
           list1: readonly [
             '**关窗口只是收到托盘**：连接和任务照常进行，托盘图标右键“退出”才断开。连接期间电脑不会自动睡眠。',
             '**通知**：窗口不在前台时，完成、失败、等待审批、Claude 提问都会通知，每一类可以单独关掉。正在看的会话不重复提醒。',
             '**断网不用管**：客户端自己重连，任务在服务端继续。电脑离线超过 5 分钟任务才停下，回来点“继续”。',
-            '**多个服务端**：每个服务端一个窗口，凭据、草稿和定时任务各自保存。',
+            '**多个服务端**：每个服务端一个窗口，凭据、草稿和定时任务各自保存。在“设置 › 服务端标识”给服务端起名、选颜色和图标，它的窗口顶上就有一条这个颜色，左栏最上面显示它的图标，ccdt 终端的标签页标题也带上名字；点这个图标，可以切到其他服务端的窗口，或登录新的服务端。',
           ];
           actions1: readonly ['通知设置', '插件设置'];
           push: '推送到手机';
@@ -2791,6 +2834,7 @@ export type Resources = {
       running: '运行中';
       question: '等待回答';
       approval: '等待审批';
+      queuePaused: '队列已暂停';
     };
     unknownDevice: '未知设备';
     showMore_other: '展开显示（还有 {{count}} 个）';
@@ -2916,12 +2960,22 @@ export type Resources = {
     mute: '免打扰';
     unmute: '取消免打扰';
     muted: '已设免打扰';
+    queued_other: '排着 {{count}} 条';
+    queuedPaused_other: '排着 {{count}} 条，已暂停';
     deviceActions: '电脑操作 · {{name}}';
     quietThisDevice: '这里不提醒';
     unquietThisDevice: '恢复这里提醒';
     deviceQuiet: '这里不提醒“{{name}}”的会话，点击恢复';
     quietDevice: '这里不提醒“{{name}}”的会话';
     unquietDevice: '恢复提醒“{{name}}”的会话';
+    identity: {
+      button: '服务端：{{name}}';
+      menu: '连接';
+      current: '当前';
+      open: '已打开';
+      newLogin: '登录其他服务端…';
+      edit: '服务端标识…';
+    };
   };
   schedules: {
     file: {
@@ -3115,6 +3169,11 @@ export type Resources = {
       busy: '请先结束这个会话的运行或会话管理，再打开终端。';
       startFailed: '终端启动失败，请检查 Linux PTY 组件与 CLI。';
     };
+    queue: {
+      full: '队列已满，请先删除一些条目。';
+      gone: '这条消息已经发出或已删除。';
+      compact: '压缩上下文只能排队执行。';
+    };
     session: {
       manageRunActive: '请先结束当前运行再管理会话。';
       updateFailed: '原生会话更新失败，代理记录保留。请检查原生存储与权限。';
@@ -3125,6 +3184,7 @@ export type Resources = {
       updating: '会话正在更新，请稍后重试。';
       inCcdt: '这个会话开在 ccdt 终端里：先接过来或关闭终端，再做这项操作。';
       notFound: '会话不存在。';
+      mcpServerSession: '编辑器无法给服务端本机会话接入 MCP 服务。';
       deleteRunActive: '请先停止运行再删除会话。';
       modeRunActive: '请先结束当前运行再修改审批模式。';
       projectRunActive: '请先结束当前运行再更换项目。';
@@ -3180,6 +3240,16 @@ export type Resources = {
       terminalCommand: '在终端里执行了 {{command}}';
       terminalCommandOutput: '在终端里执行了 {{command}}：{{output}}';
       mcpFailed: '会话所在电脑的 MCP 没连上：{{names, series}}。';
+    };
+    claudeVersions: {
+      simulation: '模拟服务不运行 Claude Code。';
+      unavailable: '这种安装方式只能使用自带的 Claude Code。';
+      busy: '正在安装或查询 Claude Code，完成后再试。';
+      noCustom: '还没有安装自定义版本的 Claude Code。';
+      checkFailed: '没能查到 Claude Code 的最新版本：{{reason}}';
+      unknownLatest: 'npm 没有给出最新版本号：{{found}}';
+      installFailed: 'Claude Code {{version}} 没有装上：{{reason}}';
+      wrongVersion: '装好的程序报告版本是 {{found}}，不是 {{version}}。';
     };
     update: {
       untracked: '此服务未启用版本跟踪。';
@@ -3561,6 +3631,21 @@ export type Resources = {
       label: '任务清单';
       progress: '任务 {{done}}/{{count}}';
     };
+    queue: {
+      label: '排队消息';
+      itemOptions: '条目操作';
+      withdraw: '撤回修改';
+      now: '立即插话';
+      queue: '排队发送';
+      noSimulatedNow: '离线模拟不能在运行中插话';
+      sendHint: 'Enter：{{first}}\n{{key}} 或长按：{{second}}';
+      holdHint: '长按：{{second}}';
+      compactAfter: '这一轮结束后压缩';
+      paused: '已暂停';
+      resume: '继续';
+      waitBackground: '等后台任务做完再发';
+      waitTerminal: '会话开在终端里，关闭后暂停';
+    };
     composer: {
       fileOn: '（在电脑“{{name}}”上）';
       message: '消息';
@@ -3577,7 +3662,7 @@ export type Resources = {
       placeholder: '随心输入…';
       addFiles: '添加文件：把文件的路径放进消息';
       stop: '停止运行';
-      continue: '接着上一轮继续';
+      continue: '继续';
       send: '发送消息';
       contextUsed: '已使用 {{percent}}%';
       tooLong: '消息超过 {{limit}} 字，删减后再发送';
@@ -3751,6 +3836,8 @@ export type Resources = {
       notConnected: '设备“{{device}}”未连接，当前只能查看会话。';
       takeOver: '在本机继续…';
       forkHere: '分叉到本机…';
+      hide: '关闭提示（会话右键菜单的“移到项目…”“分叉”同样可用）';
+      show: '会话所在的电脑，命令在那里执行；点击显示提示';
     };
     files: {
       offline: '这个路径所在的电脑现在不在线，文件面板打不开它。';
@@ -3819,6 +3906,37 @@ export type Resources = {
       withDefault: '{{detail}}。默认 {{seconds}} 秒';
       heading: '连接等待时间';
       resetDetail: '下次连接时生效；连接正常时不需要改';
+    };
+    claudeVersions: {
+      heading: 'Claude Code 版本';
+      intro: '可在自带版本之外再装一个自定义版本，分别选择对话和终端用哪个。改动对之后启动的会话生效。';
+      unavailable: '这种安装方式只能使用自带版本。';
+      bundled: '自带版本';
+      bundledDetail: '随本服务发布，经过测试';
+      custom: '自定义版本';
+      customDetail: '未经本服务测试，出问题时切回自带版本';
+      none: '未安装';
+      remove: '卸载';
+      latest: '上游最新版';
+      latestDetail: 'npm 上的最新版本是 {{version}}';
+      latestUnknown: '尚未查到';
+      checking: '正在查询最新版本…';
+      installLatest: '安装最新版';
+      installVersion: '安装 {{version}}';
+      upToDate: '已是最新';
+      specific: '安装指定版本';
+      specificDetail: '替换现有的自定义版本';
+      install: '安装';
+      installing: '正在安装 {{version}}，需要几分钟';
+      chat: '对话使用';
+      chatDetail: '客户端和浏览器里的会话';
+      terminal: '终端使用';
+      terminalDetail: 'ccdt 打开的终端会话';
+      bundledOption: '自带 {{version}}';
+      customOption: '自定义 {{version}}';
+      installed: '已安装 {{version}}';
+      installingState: '安装中';
+      specificPlaceholder: '如 {{version}}';
     };
     idle: {
       enabled: {
@@ -4016,7 +4134,7 @@ export type Resources = {
       };
       appearance: {
         name: '外观';
-        words: '主题 深色 浅色 工作步骤 回复小结 会话栏 输入框 额度 用量 首字 速度 缓存';
+        words: '主题 深色 浅色 工作步骤 回复小结 会话栏 输入框 排队 插话 Enter 额度 用量 首字 速度 缓存';
       };
       connection: {
         name: '连接';
@@ -4040,7 +4158,7 @@ export type Resources = {
       };
       shortcuts: {
         name: '快捷键';
-        words: '键盘 组合键 热键 后退 前进 侧栏 缩放';
+        words: '键盘 组合键 热键 后退 前进 侧栏 缩放 排队 插话';
       };
       context: {
         name: '上下文与缓存';
@@ -4064,7 +4182,7 @@ export type Resources = {
       };
       claude: {
         name: 'CLI 设置';
-        words: '自动压缩 思考 快速模式 记忆 检查点 缓存 语言 模型 备用模型 署名 工具搜索';
+        words: '自动压缩 思考 快速模式 记忆 检查点 缓存 语言 模型 备用模型 署名 工具搜索 版本 升级 更新 自定义 最新版 latest';
       };
       instructions: {
         name: '全局说明';
@@ -4081,6 +4199,10 @@ export type Resources = {
       usage: {
         name: '订阅用量';
         words: '订阅 用量 额度 周期统计 重置 自动读取额度';
+      };
+      identity: {
+        name: '服务端标识';
+        words: '名称 颜色 图标 头像 标识 区分 多个服务端 多开 容器 窗口 标题 ccdt 终端 标签页';
       };
     };
     scope: {
@@ -4314,6 +4436,9 @@ export type Resources = {
       heading: '输入框';
       quota: '在输入框旁显示额度';
       quotaDetail: '5 小时和每周额度用了多少；点它打开账号与额度';
+      enter: '运行中按 Enter';
+      enterDetail: '{{key}} 或长按发送键：{{other}}';
+      enterDetailHold: '长按发送键：{{other}}';
     };
     signIn: {
       heading: '登录';
@@ -4336,6 +4461,7 @@ export type Resources = {
         newSession: '新建会话';
         settings: '打开设置';
         find: '查找对话内容';
+        queueSend: '运行中的另一种发送';
         cycleMode: '切换审批模式';
         toggleFiles: '打开或关闭文件面板';
         zoomIn: '放大界面';
@@ -4538,6 +4664,29 @@ export type Resources = {
       badge: '图标右上角显示角标';
       badgeText: '角标内容';
       badgeHint: '最多 3 个字符';
+    };
+    identity: {
+      intro: '同时用着几个服务端时，用名称、颜色和图标区分它们：窗口左上角、顶部色条、窗口标题和 ccdt 终端的标签页都会显示。';
+      name: '名称';
+      namePlaceholder: '如：M2-开发';
+      color: '颜色';
+      colors: {
+        violet: '紫';
+        blue: '蓝';
+        cyan: '青';
+        green: '绿';
+        lime: '黄绿';
+        yellow: '黄';
+        orange: '橙';
+        red: '红';
+        pink: '粉';
+        gray: '灰';
+      };
+      mark: '图标';
+      markDetail: '一两个字或一个表情；不填用名称的第一个字';
+      previewWhere: '窗口左上角';
+      save: '保存';
+      clear: '清除标识';
     };
   };
 };
@@ -4894,6 +5043,11 @@ export type Messages = {
   'cli:settings.connectFirst': Record<string, never>;
   'cli:settings.language.title': Record<string, never>;
   'cli:settings.language.detail': Record<string, never>;
+  'cli:settings.claude.group': Record<string, never>;
+  'cli:settings.claude.detail': { bundled: Value; latest: Value };
+  'cli:settings.claude.words': { title: Value };
+  'cli:settings.claude.installing': Record<string, never>;
+  'cli:settings.claude.notDone': Record<string, never>;
   'cli:sessions.device': { name: Value };
   'cli:sessions.none': Record<string, never>;
   'cli:sessions.noneHere': Record<string, never>;
@@ -4949,6 +5103,9 @@ export type Messages = {
   'cli:next.failed': Record<string, never>;
   'cli:next.cancelled': Record<string, never>;
   'cli:next.terminalWaiting': { id: Value };
+  'cli:next.queuePaused': { id: Value };
+  'cli:next.withdrawn': Record<string, never>;
+  'cli:next.queuedAfter': { count: number };
   'cli:task.uncarried': Record<string, never>;
   'cli:task.reconnecting': Record<string, never>;
   'cli:task.badFormat': Record<string, never>;
@@ -4970,6 +5127,8 @@ export type Messages = {
   'cli:task.answerCount': { count: number };
   'cli:task.muted': Record<string, never>;
   'cli:task.unmuted': Record<string, never>;
+  'cli:task.queued': { count: number; id: Value };
+  'cli:task.queuedPaused': { count: number };
   'cli:status.line': { title: Value; id: Value; state: Value };
   'cli:status.state.idle': Record<string, never>;
   'cli:status.state.running': Record<string, never>;
@@ -4981,6 +5140,8 @@ export type Messages = {
   'cli:status.reply': { reply: Value };
   'cli:status.tasks': { done: Value; count: Value };
   'cli:status.tasksNow': { done: Value; count: Value; now: Value };
+  'cli:status.queued': { count: number };
+  'cli:status.queuedPaused': { count: number };
   'cli:logs.status': { status: Value };
   'cli:acp.mode.title': Record<string, never>;
   'cli:acp.mode.auto.name': Record<string, never>;
@@ -5003,6 +5164,8 @@ export type Messages = {
   'cli:acp.level.max': Record<string, never>;
   'cli:acp.options': { options: Value };
   'cli:acp.replyToAnswer': Record<string, never>;
+  'cli:acp.question': { number: Value };
+  'cli:acp.questions': { number: Value };
   'cli:acp.plan.auto': Record<string, never>;
   'cli:acp.plan.acceptEdits': Record<string, never>;
   'cli:acp.plan.default': Record<string, never>;
@@ -5011,7 +5174,9 @@ export type Messages = {
   'cli:acp.reject': Record<string, never>;
   'cli:acp.replyFailed': { reason: Value };
   'cli:acp.noSession': { id: Value };
-  'cli:acp.mcpIgnored': { names: ListValue };
+  'cli:acp.mcpUnavailable': Record<string, never>;
+  'cli:acp.mcpInvalid': Record<string, never>;
+  'cli:acp.mcpFailed': Record<string, never>;
   'cli:acp.noOption': { id: Value };
   'cli:acp.noValue': { option: Value; value: Value };
   'cli:acp.noText': Record<string, never>;
@@ -5581,6 +5746,9 @@ export type Messages = {
   'help:page.found': { count: number };
   'help:page.notFound': Record<string, never>;
   'help:page.searchHint': Record<string, never>;
+  'help:figures.queue.first': Record<string, never>;
+  'help:figures.queue.second': Record<string, never>;
+  'help:figures.queue.draft': Record<string, never>;
   'help:figures.anotherComputer': Record<string, never>;
   'help:figures.runsOn': { device: Value };
   'help:figures.default': Record<string, never>;
@@ -5710,12 +5878,17 @@ export type Messages = {
   'help:articles.conversation.blocks.list1.5': Record<string, never>;
   'help:articles.conversation.blocks.note1.title': Record<string, never>;
   'help:articles.conversation.blocks.note1.text': Record<string, never>;
+  'help:articles.conversation.blocks.queue': Record<string, never>;
+  'help:articles.conversation.blocks.queueActions.0': Record<string, never>;
+  'help:articles.conversation.blocks.queueActions.1': Record<string, never>;
+  'help:articles.conversation.blocks.queueUsage': Record<string, never>;
   'help:articles.conversation.blocks.tasks': Record<string, never>;
   'help:articles.conversation.blocks.p2': Record<string, never>;
   'help:articles.conversation.blocks.prompts1.title': Record<string, never>;
   'help:articles.conversation.blocks.prompts1.items.0.text': Record<string, never>;
   'help:articles.conversation.blocks.actions1.0': Record<string, never>;
   'help:articles.conversation.blocks.keys': Record<string, never>;
+  'help:articles.conversation.news.queue': Record<string, never>;
   'help:articles.conversation.news.p2': Record<string, never>;
   'help:articles.approval.title': Record<string, never>;
   'help:articles.approval.lead': Record<string, never>;
@@ -5774,6 +5947,7 @@ export type Messages = {
   'help:articles.devices.words': Record<string, never>;
   'help:articles.devices.blocks.list1.0': Record<string, never>;
   'help:articles.devices.blocks.list1.1': Record<string, never>;
+  'help:articles.devices.blocks.list1.2': Record<string, never>;
   'help:articles.devices.blocks.list2.0': Record<string, never>;
   'help:articles.devices.blocks.list2.1': Record<string, never>;
   'help:articles.devices.blocks.no-project': Record<string, never>;
@@ -6004,6 +6178,7 @@ export type Messages = {
   'help:articles.acp.blocks.list1.3': Record<string, never>;
   'help:articles.acp.blocks.list1.4': Record<string, never>;
   'help:articles.acp.blocks.list1.5': Record<string, never>;
+  'help:articles.acp.blocks.list1.6': Record<string, never>;
   'help:articles.acp.blocks.note1.title': Record<string, never>;
   'help:articles.acp.blocks.note1.text': Record<string, never>;
   'help:articles.quota.title': Record<string, never>;
@@ -6067,7 +6242,17 @@ export type Messages = {
   'help:articles.settings.blocks.table3.rows.3.0': Record<string, never>;
   'help:articles.settings.blocks.table3.rows.3.1': Record<string, never>;
   'help:articles.settings.blocks.actions1.0': Record<string, never>;
+  'help:articles.settings.blocks.version': Record<string, never>;
+  'help:articles.settings.blocks.p2': Record<string, never>;
+  'help:articles.settings.blocks.list1.0': Record<string, never>;
+  'help:articles.settings.blocks.list1.1': Record<string, never>;
+  'help:articles.settings.blocks.list1.2': Record<string, never>;
+  'help:articles.settings.blocks.list1.3': Record<string, never>;
+  'help:articles.settings.blocks.list1.4': Record<string, never>;
+  'help:articles.settings.blocks.note1.title': Record<string, never>;
+  'help:articles.settings.blocks.note1.text': Record<string, never>;
   'help:articles.settings.news.tip2': Record<string, never>;
+  'help:articles.settings.news.p2': Record<string, never>;
   'help:articles.context.title': Record<string, never>;
   'help:articles.context.lead': Record<string, never>;
   'help:articles.context.words': Record<string, never>;
@@ -6420,6 +6605,7 @@ export type Messages = {
   'nav:activity.running': Record<string, never>;
   'nav:activity.question': Record<string, never>;
   'nav:activity.approval': Record<string, never>;
+  'nav:activity.queuePaused': Record<string, never>;
   'nav:unknownDevice': Record<string, never>;
   'nav:showMore': { count: number };
   'nav:unpin': Record<string, never>;
@@ -6528,12 +6714,20 @@ export type Messages = {
   'nav:mute': Record<string, never>;
   'nav:unmute': Record<string, never>;
   'nav:muted': Record<string, never>;
+  'nav:queued': { count: number };
+  'nav:queuedPaused': { count: number };
   'nav:deviceActions': { name: Value };
   'nav:quietThisDevice': Record<string, never>;
   'nav:unquietThisDevice': Record<string, never>;
   'nav:deviceQuiet': { name: Value };
   'nav:quietDevice': { name: Value };
   'nav:unquietDevice': { name: Value };
+  'nav:identity.button': { name: Value };
+  'nav:identity.menu': Record<string, never>;
+  'nav:identity.current': Record<string, never>;
+  'nav:identity.open': Record<string, never>;
+  'nav:identity.newLogin': Record<string, never>;
+  'nav:identity.edit': Record<string, never>;
   'schedules:file.key': Record<string, never>;
   'schedules:file.guide.intro': Record<string, never>;
   'schedules:file.guide.reload': Record<string, never>;
@@ -6685,6 +6879,9 @@ export type Messages = {
   'service:terminal.endedOrNotOwner': Record<string, never>;
   'service:terminal.busy': Record<string, never>;
   'service:terminal.startFailed': Record<string, never>;
+  'service:queue.full': Record<string, never>;
+  'service:queue.gone': Record<string, never>;
+  'service:queue.compact': Record<string, never>;
   'service:session.manageRunActive': Record<string, never>;
   'service:session.updateFailed': Record<string, never>;
   'service:session.forkRunActive': Record<string, never>;
@@ -6694,6 +6891,7 @@ export type Messages = {
   'service:session.updating': Record<string, never>;
   'service:session.inCcdt': Record<string, never>;
   'service:session.notFound': Record<string, never>;
+  'service:session.mcpServerSession': Record<string, never>;
   'service:session.deleteRunActive': Record<string, never>;
   'service:session.modeRunActive': Record<string, never>;
   'service:session.projectRunActive': Record<string, never>;
@@ -6737,6 +6935,14 @@ export type Messages = {
   'service:notice.terminalCommand': { command: Value };
   'service:notice.terminalCommandOutput': { command: Value; output: Value };
   'service:notice.mcpFailed': { names: ListValue };
+  'service:claudeVersions.simulation': Record<string, never>;
+  'service:claudeVersions.unavailable': Record<string, never>;
+  'service:claudeVersions.busy': Record<string, never>;
+  'service:claudeVersions.noCustom': Record<string, never>;
+  'service:claudeVersions.checkFailed': { reason: Value };
+  'service:claudeVersions.unknownLatest': { found: Value };
+  'service:claudeVersions.installFailed': { version: Value; reason: Value };
+  'service:claudeVersions.wrongVersion': { found: Value; version: Value };
   'service:update.untracked': Record<string, never>;
   'service:update.upgrading': Record<string, never>;
   'service:update.held': { reasons: ListValue };
@@ -7023,6 +7229,19 @@ export type Messages = {
   'session:textMenu': Record<string, never>;
   'session:tasks.label': Record<string, never>;
   'session:tasks.progress': { done: Value; count: Value };
+  'session:queue.label': Record<string, never>;
+  'session:queue.itemOptions': Record<string, never>;
+  'session:queue.withdraw': Record<string, never>;
+  'session:queue.now': Record<string, never>;
+  'session:queue.queue': Record<string, never>;
+  'session:queue.noSimulatedNow': Record<string, never>;
+  'session:queue.sendHint': { first: Value; key: Value; second: Value };
+  'session:queue.holdHint': { second: Value };
+  'session:queue.compactAfter': Record<string, never>;
+  'session:queue.paused': Record<string, never>;
+  'session:queue.resume': Record<string, never>;
+  'session:queue.waitBackground': Record<string, never>;
+  'session:queue.waitTerminal': Record<string, never>;
   'session:composer.fileOn': { name: Value };
   'session:composer.message': Record<string, never>;
   'session:composer.remove': Record<string, never>;
@@ -7170,6 +7389,8 @@ export type Messages = {
   'session:elsewhere.notConnected': { device: Value };
   'session:elsewhere.takeOver': Record<string, never>;
   'session:elsewhere.forkHere': Record<string, never>;
+  'session:elsewhere.hide': Record<string, never>;
+  'session:elsewhere.show': Record<string, never>;
   'session:files.offline': Record<string, never>;
   'session:files.foundOn': Record<string, never>;
   'session:files.title': Record<string, never>;
@@ -7218,6 +7439,35 @@ export type Messages = {
   'settings:wait.withDefault': { detail: Value; seconds: Value };
   'settings:wait.heading': Record<string, never>;
   'settings:wait.resetDetail': Record<string, never>;
+  'settings:claudeVersions.heading': Record<string, never>;
+  'settings:claudeVersions.intro': Record<string, never>;
+  'settings:claudeVersions.unavailable': Record<string, never>;
+  'settings:claudeVersions.bundled': Record<string, never>;
+  'settings:claudeVersions.bundledDetail': Record<string, never>;
+  'settings:claudeVersions.custom': Record<string, never>;
+  'settings:claudeVersions.customDetail': Record<string, never>;
+  'settings:claudeVersions.none': Record<string, never>;
+  'settings:claudeVersions.remove': Record<string, never>;
+  'settings:claudeVersions.latest': Record<string, never>;
+  'settings:claudeVersions.latestDetail': { version: Value };
+  'settings:claudeVersions.latestUnknown': Record<string, never>;
+  'settings:claudeVersions.checking': Record<string, never>;
+  'settings:claudeVersions.installLatest': Record<string, never>;
+  'settings:claudeVersions.installVersion': { version: Value };
+  'settings:claudeVersions.upToDate': Record<string, never>;
+  'settings:claudeVersions.specific': Record<string, never>;
+  'settings:claudeVersions.specificDetail': Record<string, never>;
+  'settings:claudeVersions.install': Record<string, never>;
+  'settings:claudeVersions.installing': { version: Value };
+  'settings:claudeVersions.chat': Record<string, never>;
+  'settings:claudeVersions.chatDetail': Record<string, never>;
+  'settings:claudeVersions.terminal': Record<string, never>;
+  'settings:claudeVersions.terminalDetail': Record<string, never>;
+  'settings:claudeVersions.bundledOption': { version: Value };
+  'settings:claudeVersions.customOption': { version: Value };
+  'settings:claudeVersions.installed': { version: Value };
+  'settings:claudeVersions.installingState': Record<string, never>;
+  'settings:claudeVersions.specificPlaceholder': { version: Value };
   'settings:idle.enabled.title': Record<string, never>;
   'settings:idle.enabled.detail': Record<string, never>;
   'settings:idle.after.title': Record<string, never>;
@@ -7371,6 +7621,8 @@ export type Messages = {
   'settings:section.about.words': Record<string, never>;
   'settings:section.usage.name': Record<string, never>;
   'settings:section.usage.words': Record<string, never>;
+  'settings:section.identity.name': Record<string, never>;
+  'settings:section.identity.words': Record<string, never>;
   'settings:scope.browser': Record<string, never>;
   'settings:scope.local': Record<string, never>;
   'settings:scope.everyDevice': Record<string, never>;
@@ -7541,6 +7793,9 @@ export type Messages = {
   'settings:input.heading': Record<string, never>;
   'settings:input.quota': Record<string, never>;
   'settings:input.quotaDetail': Record<string, never>;
+  'settings:input.enter': Record<string, never>;
+  'settings:input.enterDetail': { key: Value; other: Value };
+  'settings:input.enterDetailHold': { other: Value };
   'settings:signIn.heading': Record<string, never>;
   'settings:signIn.remember': Record<string, never>;
   'settings:signIn.rememberDetail': Record<string, never>;
@@ -7558,6 +7813,7 @@ export type Messages = {
   'settings:shortcut.action.newSession': Record<string, never>;
   'settings:shortcut.action.settings': Record<string, never>;
   'settings:shortcut.action.find': Record<string, never>;
+  'settings:shortcut.action.queueSend': Record<string, never>;
   'settings:shortcut.action.cycleMode': Record<string, never>;
   'settings:shortcut.action.toggleFiles': Record<string, never>;
   'settings:shortcut.action.zoomIn': Record<string, never>;
@@ -7735,4 +7991,23 @@ export type Messages = {
   'settings:install.badge': Record<string, never>;
   'settings:install.badgeText': Record<string, never>;
   'settings:install.badgeHint': Record<string, never>;
+  'settings:identity.intro': Record<string, never>;
+  'settings:identity.name': Record<string, never>;
+  'settings:identity.namePlaceholder': Record<string, never>;
+  'settings:identity.color': Record<string, never>;
+  'settings:identity.colors.violet': Record<string, never>;
+  'settings:identity.colors.blue': Record<string, never>;
+  'settings:identity.colors.cyan': Record<string, never>;
+  'settings:identity.colors.green': Record<string, never>;
+  'settings:identity.colors.lime': Record<string, never>;
+  'settings:identity.colors.yellow': Record<string, never>;
+  'settings:identity.colors.orange': Record<string, never>;
+  'settings:identity.colors.red': Record<string, never>;
+  'settings:identity.colors.pink': Record<string, never>;
+  'settings:identity.colors.gray': Record<string, never>;
+  'settings:identity.mark': Record<string, never>;
+  'settings:identity.markDetail': Record<string, never>;
+  'settings:identity.previewWhere': Record<string, never>;
+  'settings:identity.save': Record<string, never>;
+  'settings:identity.clear': Record<string, never>;
 };

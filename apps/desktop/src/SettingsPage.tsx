@@ -11,6 +11,7 @@ import {
   FileText,
   Globe,
   Hourglass,
+  Tag,
   Info,
   Keyboard,
   LogOut,
@@ -40,6 +41,7 @@ import { GithubMark, openProject, project } from './project.tsx';
 import { selfUpdating, updatePolicy } from './client-update-policy.ts';
 import GlobalInstructions from './GlobalInstructions.tsx';
 import IdleCompactionSettings from './IdleCompactionSettings.tsx';
+import IdentitySettings from './IdentitySettings.tsx';
 import PluginSettings, { pluginEventName } from './PluginSettings.tsx';
 import SettingsPanel from './SettingsPanel.tsx';
 import { useShared } from './shared.ts';
@@ -48,8 +50,9 @@ import ShellSettings from './ShellSettings.tsx';
 import ForwardSettings from './ForwardSettings.tsx';
 import McpSettings, { DeviceMcpSettings } from './McpSettings.tsx';
 import ShortcutSettings from './ShortcutSettings.tsx';
+import { keyFor, show } from './shortcuts.ts';
 import HelpLink from './HelpLink.tsx';
-import { IconButton, Page, PageHelp, Row, SettingsHeading, Switch } from './ui.tsx';
+import { SettingText, IconButton, Page, PageHelp, Row, SettingsHeading, Switch } from './ui.tsx';
 import type { MenuItem } from './ui.tsx';
 
 export type Section =
@@ -60,6 +63,7 @@ export type Section =
   | 'mcp'
   | 'notifications'
   | 'shortcuts'
+  | 'identity'
   | 'context'
   | 'shell'
   | 'web'
@@ -81,6 +85,7 @@ export const sections: { id: Section; group: Group; icon: typeof Bell }[] = [
   { id: 'mcp', group: 'local', icon: Blocks },
   { id: 'notifications', group: 'local', icon: Bell },
   { id: 'shortcuts', group: 'local', icon: Keyboard },
+  { id: 'identity', group: 'server', icon: Tag },
   { id: 'context', group: 'server', icon: Hourglass },
   { id: 'shell', group: 'server', icon: SquareTerminal },
   { id: 'web', group: 'server', icon: Globe },
@@ -647,25 +652,45 @@ function General({
 
 function Appearance({ browser }: { browser: boolean }) {
   const t = useT();
-  const { quota } = usePrefs();
+  const prefs = usePrefs();
+  const { quota, enterQueues } = prefs;
+  const otherKey = prefs.shortcuts.enabled ? keyFor(prefs, 'queueSend') : '';
   return (
     <Page title={sectionName(t, 'appearance')} intro={localScope(t, browser)}>
       <LanguageSettings />
       <ThemeSettings />
-      {window.desktop && (
-        <>
-          <h2 className="page-heading">{t('settings:input.heading')}</h2>
-          <div className="card">
-            <Row title={t('settings:input.quota')} detail={t('settings:input.quotaDetail')}>
-              <Switch
-                label={t('settings:input.quota')}
-                checked={quota}
-                onChange={(value) => setPrefs((prefs) => ({ ...prefs, quota: value }))}
-              />
-            </Row>
-          </div>
-        </>
-      )}
+      <h2 className="page-heading">{t('settings:input.heading')}</h2>
+      <div className="settings-list card">
+        {window.desktop && (
+          <Row title={t('settings:input.quota')} detail={t('settings:input.quotaDetail')}>
+            <Switch
+              label={t('settings:input.quota')}
+              checked={quota}
+              onChange={(value) => setPrefs((prefs) => ({ ...prefs, quota: value }))}
+            />
+          </Row>
+        )}
+        <label>
+          <SettingText
+            title={t('settings:input.enter')}
+            help="conversation"
+            detail={t(otherKey ? 'settings:input.enterDetail' : 'settings:input.enterDetailHold', {
+              key: show(t, otherKey),
+              other: t(enterQueues ? 'session:queue.now' : 'session:queue.queue'),
+            })}
+          />
+          <select
+            aria-label={t('settings:input.enter')}
+            value={enterQueues ? 'queue' : 'now'}
+            onChange={({ target }) =>
+              setPrefs((prefs) => ({ ...prefs, enterQueues: target.value === 'queue' }))
+            }
+          >
+            <option value="now">{t('session:queue.now')}</option>
+            <option value="queue">{t('session:queue.queue')}</option>
+          </select>
+        </label>
+      </div>
       <TranscriptViewSettings />
       <ReplyStats />
       <SessionBarSettings />
@@ -1273,6 +1298,10 @@ export default function SettingsPage({
                 intro={t('settings:simulation.instructions')}
               />
             )
+          ) : section === 'identity' ? (
+            <Page title={sectionName(t, 'identity')} intro={t('settings:scope.everyDevice')}>
+              <IdentitySettings client={client} />
+            </Page>
           ) : section === 'context' ? (
             <Page title={sectionName(t, 'context')} intro={t('settings:scope.everyDevice')}>
               <IdleCompactionSettings client={client} />

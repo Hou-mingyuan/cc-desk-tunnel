@@ -91,6 +91,11 @@
     "searchHint": "Try other words, such as “quota”, “other computer” or “can’t connect”."
   },
   "figures": {
+    "queue": {
+      "first": "Run the tests and fix any failures",
+      "second": "Write up the changes as a commit message",
+      "draft": "Then check the layout on a phone"
+    },
     "anotherComputer": "Another computer",
     "runsOn": "Runs on {{device}}",
     "default": "Default",
@@ -294,7 +299,7 @@
     "conversation": {
       "title": "Tips for talking to Claude",
       "lead": "Talk as you would to Claude Code; a few handy extras come on top.",
-      "words": "add instruction stop continue slash command skills attachment screenshot image paste model effort shortcuts find",
+      "words": "add instruction stop continue slash command skills attachment screenshot image paste model effort shortcuts find queue queued",
       "blocks": {
         "list1": [
           "**Talk while it works**: send a message while Claude is busy and it joins the turn under way, to steer or add something.",
@@ -308,6 +313,9 @@
           "title": "The status dot stops and says how long nothing has come",
           "text": "It only means no new messages arrived in that time, not that something went wrong; long commands often do this."
         },
+        "queue": "Queue messages",
+        "queueActions": ["Open Appearance settings", "Open Shortcuts settings"],
+        "queueUsage": "A message sent while Claude works joins the turn under way; a queued one waits until that turn is done and starts a turn of its own. While Claude works, press [[queueSend]] or hold the send button to queue a message (Appearance in Settings can make Enter queue instead). You can queue compaction too. Queued messages show above the message box. Drag a handle to reorder, or send, edit or delete an item. A stop, an error or a restart of the service pauses the queue: click “Continue” above it to go on; the session list marks it too. While background tasks are still running, the queue says so. For a session open in a `ccdt` terminal, queued messages wait until the terminal closes, then pause until you click “Continue”.",
         "tasks": "Task list",
         "p2": "For longer work Claude lists the steps first and ticks them off as it goes. While some are left, the list shows above the message box; click its title to fold it. `ccdt status` and ACP editors show the progress too. Newer models don’t keep a list on their own, so this server turns it on for them; turn off “Task list” in the CLI settings if you don’t want it.",
         "prompts1": {
@@ -322,6 +330,7 @@
         "keys": "Keyboard shortcuts"
       },
       "news": {
+        "queue": "Queue messages and context compaction for separate turns.",
         "p2": "The task list shows above the message box"
       }
     },
@@ -442,6 +451,7 @@
       "blocks": {
         "list1": [
           "**Joining**: install the desktop client on the other computer and sign in to the same server. A machine without a desktop uses [ccdt online](#always-online).",
+          "**When it is online**: work in its sessions as usual; commands run on that computer. The notice above the message box can be closed: the computer’s name then shows there, and brings it back. Moving to this computer and forking are in the session’s menu too.",
           "**When it is offline**: its sessions can only be read; you can carry one on here, or fork it to this computer."
         ],
         "list2": [
@@ -852,7 +862,10 @@
               "`ccdt status <session>`",
               "What it’s doing, what it’s waiting for, how far its task list is"
             ],
-            ["`ccdt tell <session> \"…\"`", "Add an instruction on the way"],
+            [
+              "`ccdt tell <session> \"…\"`",
+              "Add an instruction on the way; with `--queue`, after this turn"
+            ],
             ["`ccdt wait <session>`", "Wait until the turn ends"],
             [
               "`ccdt approve` · `deny`",
@@ -868,8 +881,8 @@
     },
     "acp": {
       "title": "In an editor (ACP)",
-      "lead": "Zed, JetBrains, acpx and other tools that speak ACP use the server’s Claude in the editor once ccdt acp is set up as an agent.",
-      "words": "ACP Zed JetBrains acpx editor IDE",
+      "lead": "Zed, JetBrains, T3 Code, acpx and other tools that speak ACP use the server’s Claude in the editor once ccdt acp is set up as an agent.",
+      "words": "ACP Zed JetBrains T3 Code acpx editor IDE MCP session tools",
       "blocks": {
         "code1": {
           "label": "Zed: settings.json",
@@ -881,10 +894,11 @@
         },
         "list1": [
           "Sessions go to the project of the folder the editor has open, and show here too.",
+          "MCP servers (stdio, Streamable HTTP or SSE) that the editor provides are available only in the session it starts or loads; while the editor stays connected, the same session opened in another window can use them too. Loading the session again replaces the list. Closing the session or disconnecting the editor removes these servers. Headers and environment variables stay in memory on the computer running ccdt acp. Sessions on the server itself don’t take them and keep using the server’s own MCP configuration.",
           "Approvals become the editor’s permission requests; the model, effort and approval mode are picked in the editor.",
-          "Claude’s task list goes to the editor as ACP’s plan, and how full the context is as its usage update, shown where the editor supports them.",
+          "Claude’s task list goes to the editor as ACP’s plan; how full the context is and the session’s estimated cost so far as its usage update; and the tokens each turn took with that turn’s answer. Shown where the editor supports them.",
           "Images sent from the editor are saved on this computer for Claude to read through the execution channel, and so are the files the editor attaches to a prompt over 16,000 characters (the whole prompt where that is not enough), like pasted screenshots in the desktop client, also for a loaded session on another computer; images returned by tools go back to the editor too.",
-          "ACP has no questions: Claude’s question shows as its reply, and your next message is the answer.",
+          "When Claude asks a question, an editor that supports forms (ACP elicitation) shows one to answer in; otherwise the question shows as its reply, and your next message is the answer.",
           "Nothing can be added to a turn under way; to steer, cancel and send again."
         ],
         "note1": {
@@ -996,10 +1010,24 @@
             ]
           ]
         },
-        "actions1": ["Open CLI settings"]
+        "actions1": ["Open CLI settings"],
+        "version": "Using another version of Claude Code",
+        "p2": "The Claude Code bundled with the service is tested with each release and used by default. To try features or models of a newer version first, install a custom version at the top of [CLI settings](settings:claude) (services deployed with Docker):",
+        "list1": [
+          "**Install**: the newest version on npm in one click, or a version you type. There is one custom version; a new one replaces it.",
+          "**Choose**: “Conversations use” is for sessions in the client and the browser, “Terminals use” for terminals opened with `ccdt`, each on its own. Sessions started afterwards use it; running ones are not affected. A session can switch versions and carry on: both read and write the same history.",
+          "**Go back**: switch back to the bundled version, or uninstall the custom one, at any time; the bundled version always stays.",
+          "**In a terminal**: `ccdt config claude.custom latest` installs the newest (or give a version number), `none` uninstalls; `ccdt config claude.chat custom` and `claude.terminal` choose.",
+          "**Kept**: it is installed in the service’s data directory, takes about 800 MB, and stays through restarts and upgrades of the service. A version replaced or uninstalled is cleared when the service next starts. Claude Code’s own auto-update stays off: the version changes only when you install one."
+        ],
+        "note1": {
+          "title": "A custom version is not tested with this service",
+          "text": "When Claude Code changes how it records conversations, its hooks or how it is controlled, messages may show wrongly or approvals fail. If something goes wrong, switch back to the bundled version first. Signing in and out always uses the bundled version."
+        }
       },
       "news": {
-        "tip2": "The interface comes in English too, following the system"
+        "tip2": "The interface comes in English too, following the system",
+        "p2": "Install a custom version of Claude Code, chosen separately for conversations and terminals"
       }
     },
     "context": {
@@ -1387,13 +1415,13 @@
     "background": {
       "title": "Background and notifications",
       "lead": "Closing the window doesn’t disconnect; you’re told when a task is done or needs you, on your phone too if you like.",
-      "words": "tray background notification disconnect reconnect sleep several servers window push phone mute silence computer quiet",
+      "words": "tray background notification disconnect reconnect sleep several servers window push phone mute silence computer quiet service identity name colour icon tell apart switch",
       "blocks": {
         "list1": [
           "**Closing the window only sends it to the tray**: the connection and tasks go on; right-click the tray icon and choose “Quit” to disconnect. While connected, the computer doesn’t go to sleep on its own.",
           "**Notifications**: while the window is not in front, you’re told of tasks done or failed, approvals waiting and questions from Claude; each kind can be turned off on its own. The session you’re looking at isn’t notified again.",
           "**A dropped network needs nothing from you**: the client reconnects by itself, and tasks go on on the server. A task stops only after the computer has been offline for 5 minutes; when back, click “Continue”.",
-          "**Several servers**: one window each, with their own credentials, drafts and scheduled tasks."
+          "**Several servers**: one window each, with their own credentials, drafts and scheduled tasks. In Settings › Service identity, give a server a name, a colour and an icon: its window gets a strip of that colour along the top and the icon at the top of the left bar, and the tabs of its ccdt terminals carry the name. Click the icon to go to another server’s window, or sign in to a new one."
         ],
         "actions1": ["Notification settings", "Plugin settings"],
         "push": "Push to your phone",

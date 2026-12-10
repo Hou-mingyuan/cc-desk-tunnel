@@ -33,6 +33,7 @@ import {
   ScrollText,
   Settings,
   SquareTerminal,
+  Tag,
   Trash2,
   Unplug,
   UserRound,
@@ -69,6 +70,8 @@ import SessionBar from './SessionBar.tsx';
 import { deviceName, isHere, thisDevice } from './device.ts';
 import { clientInstallers, updatePolicy } from './client-update-policy.ts';
 import { useClientUpgrade } from './client-upgrade.ts';
+import QueuePanel from './QueuePanel.tsx';
+import { queueHold } from './queue.ts';
 import { useDrafts } from './drafts.ts';
 import { useDrawerSwipe } from './useDrawerSwipe.ts';
 import { useWebNavigation } from './useWebNavigation.ts';
@@ -88,6 +91,8 @@ import type { SignInReport } from './Launcher.tsx';
 import { exportSession } from './exportSession.ts';
 import ExportDialog from './ExportDialog.tsx';
 import { useShared } from './shared.ts';
+import type { Account } from './shared.ts';
+import { IdentityMark } from './identity.tsx';
 import { useNotifications } from './notifications.ts';
 import SyncDialog from './SyncDialog.tsx';
 import { sidesOf } from './instructionsSync.ts';
@@ -142,6 +147,7 @@ type OpenMenu = MenuPosition &
     | { kind: 'move'; sessionId: string }
     | { kind: 'bgSession'; entries: readonly SessionBgEntry[] }
     | { kind: 'settings' }
+    | { kind: 'identity'; accounts: Account[] }
     | { kind: 'update' }
     | { kind: 'bar'; label: string }
   );
@@ -318,6 +324,12 @@ export function App({
   const connected = state.status === 'connected';
   const selfSigned = !!browser && (state.browser?.selfSigned ?? browser.selfSigned);
   const othersBusy = useShared('busy');
+  const connectionList = useShared('connections');
+  // The service's identity goes with the connection, for the other windows' lists and this window's title.
+  useEffect(() => {
+    if (state.status === 'connected')
+      void window.desktop?.setIdentity?.(state.identity).catch(() => {});
+  }, [state.identity, state.status]);
   const selected = state.sessions.find((session) => session.id === state.selectedId);
   // What is listed and managed here is what is on this computer. Sessions on the user's other computers are
   // shown apart: they can be read, worked on from here while their computer is connected, and taken over or
@@ -367,6 +379,15 @@ export function App({
   const reachable = (session: Session) =>
     state.devices.some((device) => device.id === session.device?.id && device.ready);
   const remote = away && reachable(selected);
+  // Whether the user closed the bar for the computer the session is on; the session menu still moves or forks it here.
+  const awayBarClosed = !!selected?.device && prefs.awayBarClosed.includes(selected.device.id);
+  const setAwayBar = (deviceId: string, shown: boolean) =>
+    setPrefs((value) => ({
+      ...value,
+      awayBarClosed: shown
+        ? value.awayBarClosed.filter((id) => id !== deviceId)
+        : [...new Set([...value.awayBarClosed, deviceId])],
+    }));
   // The right side panel: files + background tasks on the desktop, or background tasks alone in browser/mobile.
   const hasFiles = !browser && !!window.desktop?.files;
   const filesAvailable = hasFiles && place.page === 'chat';
@@ -643,9 +664,7 @@ export function App({
     !connected ||
     busy ||
     !!history?.loading ||
-    (terminalRun
-      ? terminalRun.activity === 'waiting'
-      : !!selected?.activeRun && (!nativeMode || !ownsRun)) ||
+    (terminalRun ? terminalRun.activity === 'waiting' : !!selected?.activeRun && !ownsRun) ||
     refreshing;
   // A terminal at rest is compacted as it would be by typing /compact there; another session, when no run holds it.
   const compactable = terminalRun
@@ -656,6 +675,7 @@ export function App({
   const lastStatus = selected
     ? state.events[selected.id]?.findLast((event) => event.payload.type === 'run.status')?.payload
     : undefined;
+  const queue = selected && state.queues[selected.id];
   const stopped =
     !!selected &&
     !selected.activeRun &&
@@ -1429,37 +1449,46 @@ export function App({
       show(response.sessionId);
     });
   }
-  async function send(text = draft) {
+  async function send(text = draft, queued = false) {
     if (!selected || !text.trim() || inputDisabled) return;
     const sessionId = selected.id;
+    if (!queued && selected.activeRun && !nativeMode)
+      return setError(t('session:queue.noSimulatedNow'));
     setSlashOpen(false);
     await act(async () => {
       await client.request(
-        terminalRun
-          ? { type: 'terminal.send', sessionId, terminalId: terminalRun.id, text }
-          : { type: 'message.send', sessionId, text, scenario },
+        queued
+          ? { type: 'queue.add', itemId: crypto.randomUUID(), sessionId, text, scenario }
+          : terminalRun
+            ? { type: 'terminal.send', sessionId, terminalId: terminalRun.id, text }
+            : { type: 'message.send', sessionId, text, scenario },
       );
       setDraft(sessionId, '');
     });
   }
-  // Takes up the last turn, which was stopped or cut off, without the user writing anything.
+  // Continue the interrupted turn first, so the queue waits for that turn to finish.
   function resume() {
     if (!selected) return;
     const sessionId = selected.id;
     void act(async () => {
-      await client.request({ type: 'run.continue', sessionId });
+      if (stopped) await client.request({ type: 'run.continue', sessionId });
+      if (queue?.paused) await client.request({ type: 'queue.resume', sessionId });
     });
   }
   async function compact() {
-    if (!selected || !compactable) return;
+    // While a chat run goes, compaction waits in the queue for it to end.
+    const queued = !!selected?.activeRun && !terminalRun;
+    if (!selected || (queued ? inputDisabled : !compactable)) return;
     const sessionId = selected.id;
     setSlashOpen(false);
     setDraft(sessionId, '');
     await act(async () => {
       await client.request(
-        terminalRun
-          ? { type: 'terminal.send', sessionId, terminalId: terminalRun.id, text: '/compact' }
-          : { type: 'session.compact', sessionId },
+        queued
+          ? { type: 'queue.add', sessionId, itemId: crypto.randomUUID(), compact: true, scenario }
+          : terminalRun
+            ? { type: 'terminal.send', sessionId, terminalId: terminalRun.id, text: '/compact' }
+            : { type: 'session.compact', sessionId },
       );
     });
   }
@@ -2080,6 +2109,8 @@ export function App({
         !busy &&
         !selected.activeRun &&
         (() => void configure({ permissionMode: nextMode(selected.permissionMode) })),
+      // The composer handles this before Enter or the command menu can take the key.
+      queueSend: false,
       toggleFiles: filesAvailable && toggleFiles,
       zoomIn: window.desktop && (() => window.desktop!.zoom(1)),
       zoomOut: window.desktop && (() => window.desktop!.zoom(-1)),
@@ -2133,6 +2164,98 @@ export function App({
     menu?.kind === 'project' ? projectOf(state.projects, menu.deviceId, menu.path) : undefined;
   const moved =
     menu?.kind === 'move' ? state.sessions.find((item) => item.id === menu.sessionId) : null;
+  const queuePanel = selected && queue && queue.items.length > 0 && (
+    <QueuePanel
+      key={selected.id}
+      queue={queue}
+      hold={queueHold(queue, selected)}
+      resume={resume}
+      disabled={!connected || busy || !!history?.loading || (away && !remote)}
+      request={async (command, withdrawn) => {
+        // As a message sent now from the message box is.
+        if (command.type === 'queue.send' && selected.activeRun && !nativeMode) {
+          setError(t('session:queue.noSimulatedNow'));
+          return false;
+        }
+        let accepted = false;
+        await act(async () => {
+          await client.request({ ...command, sessionId: selected.id });
+          if (withdrawn)
+            setDraft(selected.id, (current) =>
+              current ? [current, withdrawn].join('\n\n') : withdrawn,
+            );
+          accepted = true;
+        });
+        return accepted;
+      }}
+    />
+  );
+  // The service this window is connected to, at the top of the rail (see Rail.tsx), and the connections it lists:
+  // another's window is brought forward, or opened with its remembered sign-in.
+  const thisConnection = connectionList.find(
+    (entry) => entry.id === window.desktop?.boot?.connection,
+  );
+  const railIdentity =
+    state.identity || connectionList.filter((entry) => entry.label).length > 1
+      ? {
+          identity: state.identity,
+          label: thisConnection?.label ?? '',
+          open: (position: MenuPosition) => {
+            void (window.desktop?.accounts() ?? Promise.resolve([]))
+              .catch(() => [])
+              .then((accounts) => setMenu({ kind: 'identity', ...position, accounts }));
+          },
+        }
+      : undefined;
+  const identityMenu = (accounts: Account[]): MenuItem[] => [
+    ...(window.desktop
+      ? accounts.map((account) => ({
+          label: account.label || t('settings:connections.unsaved'),
+          icon: (
+            <IdentityMark
+              identity={account.current ? state.identity : account.identity}
+              label={account.label}
+            />
+          ),
+          hint: account.current
+            ? t('nav:identity.current')
+            : account.open
+              ? t('nav:identity.open')
+              : undefined,
+          run: () => {
+            if (!account.current)
+              void window
+                .desktop!.openAccount(account.id)
+                .catch((failure: Error) => setError(failure.message));
+          },
+        }))
+      : state.identity
+        ? [
+            {
+              label: state.identity.name,
+              icon: <IdentityMark identity={state.identity} />,
+              hint: t('nav:identity.current'),
+              run: () => {},
+            },
+          ]
+        : []),
+    ...(window.desktop
+      ? [
+          {
+            label: t('nav:identity.newLogin'),
+            icon: <Plus />,
+            separated: accounts.length > 0,
+            run: () => void window.desktop!.newLoginWindow(),
+          },
+        ]
+      : []),
+    {
+      label: t('nav:identity.edit'),
+      icon: <Tag />,
+      separated: !window.desktop && !!state.identity,
+      run: () => open('settings', 'identity'),
+    },
+  ];
   const openMenu =
     !menu || (menu.kind === 'session' && !menuSession) || (menu.kind === 'project' && !menuProject)
       ? null
@@ -2171,14 +2294,16 @@ export function App({
                         }),
                     })),
                   }
-                : menu.kind === 'settings'
-                  ? { label: t('nav:page.settings'), items: settingsMenu }
-                  : menu.kind === 'update'
-                    ? { label: t('nav:page.update'), items: updates }
-                    : {
-                        label: menu.label,
-                        items: barMenus.find((item) => item.label === menu.label)?.items ?? [],
-                      };
+                : menu.kind === 'identity'
+                  ? { label: t('nav:identity.menu'), items: identityMenu(menu.accounts) }
+                  : menu.kind === 'settings'
+                    ? { label: t('nav:page.settings'), items: settingsMenu }
+                    : menu.kind === 'update'
+                      ? { label: t('nav:page.update'), items: updates }
+                      : {
+                          label: menu.label,
+                          items: barMenus.find((item) => item.label === menu.label)?.items ?? [],
+                        };
   const quotaFooter =
     inBrowser && nativeMode ? (
       <QuotaSummary
@@ -2198,6 +2323,9 @@ export function App({
       {...drawerSwipe}
     >
       {selfSigned && <CertificateWarning />}
+      {state.identity && (
+        <div className={`identity-strip identity-${state.identity.color}`} aria-hidden="true" />
+      )}
       <TitleBar
         title={
           place.page === 'chat'
@@ -2248,6 +2376,7 @@ export function App({
         schedules={host.schedules}
         update={host.serviceManagement ? pendingUpdate : null}
         openUpdate={(position) => setMenu({ kind: 'update', ...position })}
+        identity={railIdentity}
         openSettings={(position) =>
           narrow()
             ? visit({ ...place, page: 'settings', settingsIndex: true })
@@ -2535,7 +2664,7 @@ export function App({
                 </IconButton>
               </div>
             )}
-            {selected && away && host.localProjects && (
+            {selected && away && host.localProjects && !(remote && awayBarClosed) && (
               <div className="elsewhere-bar" role="status">
                 <Laptop />
                 {remote ? (
@@ -2596,6 +2725,15 @@ export function App({
                 >
                   {t('session:elsewhere.forkHere')}
                 </button>
+                {/* Where the computer is offline the bar stands in for the message box, and stays. */}
+                {remote && selected.device && (
+                  <IconButton
+                    title={t('session:elsewhere.hide')}
+                    onClick={() => setAwayBar(selected.device!.id, false)}
+                  >
+                    <X />
+                  </IconButton>
+                )}
               </div>
             )}
             {browser && selected && away && !remote && (
@@ -2624,6 +2762,9 @@ export function App({
                 }}
               />
             )}
+            {selected && away && !remote && queuePanel && (
+              <div className="composer-area">{queuePanel}</div>
+            )}
             {selected && (!away || remote) && (
               <Composer
                 here={
@@ -2635,6 +2776,14 @@ export function App({
                 syncInstructions={selectedSync ? () => setSyncing(selectedSync) : undefined}
                 session={selected}
                 projectName={projectIn(selected) ? projectName(projectIn(selected)!) : null}
+                elsewhere={
+                  remote && awayBarClosed && selected.device
+                    ? {
+                        name: deviceName(t, selected.device, state.serverDeviceId),
+                        show: () => setAwayBar(selected.device!.id, true),
+                      }
+                    : undefined
+                }
                 chooseProject={
                   controlsDisabled || away
                     ? undefined
@@ -2660,10 +2809,18 @@ export function App({
                 metrics={metrics}
                 quota={quota}
                 tasks={tasks}
+                queueKey={prefs.shortcuts.enabled ? keyFor(prefs, 'queueSend') : ''}
+                enterQueues={prefs.enterQueues}
+                enqueue={() => void send(draft, true)}
+                queuePanel={queuePanel}
                 send={(text) => {
                   void send(text);
                 }}
-                resume={stopped && !inputDisabled ? resume : undefined}
+                resume={
+                  !selected.activeRun && !inputDisabled && (stopped || queue?.paused)
+                    ? resume
+                    : undefined
+                }
                 compact={() => {
                   void compact();
                 }}
