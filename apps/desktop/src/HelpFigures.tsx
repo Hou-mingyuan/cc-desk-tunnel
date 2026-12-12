@@ -1,12 +1,16 @@
 import {
   Activity,
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpToLine,
   Bell,
   BellOff,
   Blocks,
   Bot,
   Brain,
+  CaseSensitive,
   FileText,
   FolderCode,
   Check,
@@ -17,30 +21,48 @@ import {
   Copy,
   CornerDownLeft,
   Ellipsis,
+  Eraser,
   Eye,
   FolderOpen,
   Globe,
   GripVertical,
+  Import,
+  KeyRound,
+  ListFilter,
   Laptop,
   Monitor,
   Pencil,
+  Regex,
   Plus,
   RotateCw,
+  ScrollText,
+  Search,
   Server,
   ShieldAlert,
+  ShieldBan,
+  ShieldCheck,
+  ShieldQuestion,
   Shrink,
   Smartphone,
   Square,
+  SquareDashedMousePointer,
   SquareTerminal,
   Timer,
   Trash2,
+  User,
+  WholeWord,
   X,
 } from 'lucide-react';
+import Favicon from './BrowserFavicon.tsx';
 import { useT } from './i18n.ts';
 import type { Figure as Name } from './help-content.ts';
 import { modes } from './PermissionMenu.tsx';
 import { modeDetail, modeName } from './modes.ts';
 import TaskChecklist from './TaskChecklist.tsx';
+import { MemoryMembers } from './MemoryDialog.tsx';
+
+// What the find's picture looks for: the name of a branch, the same in every language.
+const FIND_EXAMPLE = 'dev/built-in-browser';
 
 // Pictures for the help, drawn with the window's own colours and shapes so that they look like what the user will
 // meet: the computers around the service, an approval card, the mode menu, a terminal. Names are the user's own
@@ -134,6 +156,74 @@ export default function Figure({
           </pre>
         </div>
       );
+    // The find bar in its own classes, its scope opened beside a reply with the current match.
+    case 'find': {
+      const [before, after] = t('help:figures.find.reply', { branch: '\u0000' }).split('\u0000');
+      const kinds = [
+        { kind: 'user', Icon: User, on: true },
+        { kind: 'assistant', Icon: Bot, on: true },
+        { kind: 'thinking', Icon: Brain, on: false },
+        { kind: 'toolInput', Icon: SquareTerminal, on: false },
+        { kind: 'toolOutput', Icon: ScrollText, on: true },
+      ] as const;
+      return (
+        <div className="fig fig-find" aria-hidden="true" inert>
+          <div className="conversation-find">
+            <div className="find-row">
+              <div className="find-box">
+                <Search className="find-icon" />
+                <span className="fig-find-query">{FIND_EXAMPLE}</span>
+                <span className="find-toggles">
+                  {[CaseSensitive, WholeWord, Regex].map((Icon, index) => (
+                    <span className="icon-button find-toggle" key={index}>
+                      <Icon />
+                    </span>
+                  ))}
+                </span>
+              </div>
+              <span className="icon-button find-scope changed">
+                <ListFilter />
+              </span>
+              <span className="find-status">
+                <span className="find-count">3 / 12+</span>
+                <span className="find-earlier">
+                  <ArrowUpToLine />
+                  {t('session:find.earlier')}
+                </span>
+              </span>
+              <span className="find-nav">
+                <span className="icon-button">
+                  <ArrowUp />
+                </span>
+                <span className="icon-button">
+                  <ArrowDown />
+                </span>
+                <span className="icon-button">
+                  <X />
+                </span>
+              </span>
+            </div>
+          </div>
+          <div className="fig-find-body">
+            <div className="menu fig-find-menu">
+              <p className="menu-heading">{t('session:find.scope')}</p>
+              {kinds.map(({ kind, Icon, on }) => (
+                <span className="fig-find-kind" key={kind}>
+                  <Icon />
+                  <span>{t(`session:find.kind.${kind}`)}</span>
+                  {on && <Check className="menu-check" />}
+                </span>
+              ))}
+            </div>
+            <p className="fig-find-reply">
+              {before}
+              <mark className="fig-find-current">{FIND_EXAMPLE}</mark>
+              {after}
+            </p>
+          </div>
+        </div>
+      );
+    }
     // The queue as it comes out from behind the message box while Claude works, in the tray's own classes.
     case 'queue':
       return (
@@ -235,6 +325,30 @@ export default function Figure({
           <p className="fig-cache-note">{t('help:figures.cache.note')}</p>
         </div>
       );
+    // The account page with an API key kept beside the subscription, and the session showing what it costs.
+    case 'api-key':
+      return (
+        <div className="fig fig-export fig-api-key" aria-hidden="true">
+          <p className="fig-label">{t('account:credential.use')}</p>
+          <div className="segmented">
+            <button type="button" tabIndex={-1} aria-pressed={false}>
+              {t('account:credential.subscription')}
+            </button>
+            <button type="button" tabIndex={-1} aria-pressed>
+              {t('account:credential.apiKeyBilled')}
+            </button>
+          </div>
+          <p className="fig-label">
+            <KeyRound /> API key
+          </p>
+          <p>
+            <code>sk-ant-…a1B2</code> <small>{t('account:apiKey.inUse')}</small>
+          </p>
+          <p className="fig-label">{t('help:figures.apiKey.session')}</p>
+          <span className="quota-note">{t('session:quota.apiKeyCost', { cost: '$0.42' })}</span>
+          <p className="fig-quota-note">{t('account:credential.useDetail')}</p>
+        </div>
+      );
     case 'quota':
       return (
         <div className="fig fig-quota" aria-hidden="true">
@@ -294,6 +408,32 @@ export default function Figure({
             </div>
           )}
           <p className="fig-side-tip">{t('help:figures.devices.tip')}</p>
+        </div>
+      );
+    // The project's "Memory…" dialog, its list as the dialog draws it.
+    case 'shared-memory':
+      return (
+        <div className="fig fig-export" aria-hidden="true">
+          <p className="fig-dialog-title">{t('help:figures.shared-memory.title')}</p>
+          <p className="fig-label">{t('help:figures.shared-memory.shared')}</p>
+          <MemoryMembers
+            members={[
+              {
+                computer: other,
+                server: false,
+                name: 'app',
+                path: '/home/me/app',
+                reason: 'remote',
+              },
+              {
+                computer: here,
+                server: false,
+                name: 'app-fix',
+                path: 'D:\\work\\app-fix',
+                reason: 'manual',
+              },
+            ]}
+          />
         </div>
       );
     case 'sync':
@@ -563,6 +703,116 @@ export default function Figure({
               </pre>
             </div>
           </div>
+        </div>
+      );
+    // The browser in the side panel while Claude works in it: the user's tab and Claude's group apart, the site's
+    // shield, its pointer on the page, and the bar the user takes over from.
+    case 'browser':
+      return (
+        <div className="fig fig-browser" aria-hidden="true">
+          <div className="fig-browser-tabs">
+            <span className="fig-browser-tab mine">docs</span>
+            <Plus />
+            <i className="fig-browser-divider" />
+            <span className="fig-browser-group">
+              <Bot />
+              <span className="fig-browser-tab">
+                <i className="fig-browser-dot" />
+                shop-web
+                <X />
+              </span>
+            </span>
+            <span className="grow" />
+            <Globe className="fig-browser-on" />
+          </div>
+          <div className="fig-browser-bar">
+            <ArrowLeft />
+            <ArrowRight />
+            <RotateCw />
+            <span className="fig-browser-address">
+              <ShieldCheck />
+              localhost:5173
+            </span>
+            <SquareDashedMousePointer />
+            <Ellipsis />
+          </div>
+          <div className="fig-browser-page">
+            <i className="fig-browser-line wide" />
+            <i className="fig-browser-line" />
+            <span className="fig-browser-button">
+              <i />
+              <span className="fig-browser-pointer">
+                {/* Claude's arrow as the page draws it (browser-agent.mjs pointerScript). */}
+                <svg viewBox="0 0 24 25">
+                  <path d="M2.97 4.6Q3 3 4.17 4.09L15.65 14.8Q17.26 16.3 15.1 15.89L9.26 14.77Q7.88 14.51 7.12 15.68L3.86 20.66Q2.66 22.5 2.7 20.3Z" />
+                </svg>
+                <b>Claude</b>
+              </span>
+            </span>
+          </div>
+          <div className="fig-browser-status">
+            <i className="fig-browser-dot" />
+            <span>{t('browser:status.click')}</span>
+            <span className="grow" />
+            <span className="button compact">{t('browser:takeover.take')}</span>
+          </div>
+        </div>
+      );
+    // The list of sites: what each has kept here, whether Claude may use it, and the way to take it back.
+    case 'browser-sites':
+      return (
+        <div className="fig fig-browser-sites" aria-hidden="true">
+          <ul className="browser-site-list">
+            {(
+              [
+                ['localhost:5173', 'allow', true, false, 3],
+                ['example.com', 'ask', true, true, 0],
+                ['example.org', 'block', false, false, 0],
+              ] as const
+            ).map(([host, access, signedIn, imported, minutes]) => (
+              <li key={host}>
+                <Favicon tab={{ url: `https://${host}` }} />
+                <span className="browser-site-host">{host}</span>
+                {signedIn && (
+                  <span className="browser-site-badge">
+                    <KeyRound />
+                  </span>
+                )}
+                {imported && (
+                  <span className="browser-site-badge">
+                    <Import />
+                  </span>
+                )}
+                <span className="grow" />
+                {minutes > 0 && (
+                  <small className="browser-site-used">
+                    <Bot />
+                    {t('common:ago.minutes', { n: minutes })}
+                  </small>
+                )}
+                <span className="browser-access">
+                  {(['allow', 'ask', 'block'] as const).map((item) => (
+                    <button
+                      type="button"
+                      key={item}
+                      tabIndex={-1}
+                      aria-checked={item === access}
+                      className={`access-${item}`}
+                    >
+                      {item === 'allow' ? (
+                        <ShieldCheck />
+                      ) : item === 'ask' ? (
+                        <ShieldQuestion />
+                      ) : (
+                        <ShieldBan />
+                      )}
+                    </button>
+                  ))}
+                </span>
+                <Eraser className="fig-browser-eraser" />
+              </li>
+            ))}
+          </ul>
         </div>
       );
     case 'notify':

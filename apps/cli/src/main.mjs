@@ -18,7 +18,9 @@ import { acquireMcpHub } from '../../desktop/electron/mcp-hub.mjs';
 import { BgServiceManager } from '../../desktop/electron/bg-manager.mjs';
 import { desktopCarries, markOnline, onlineAt, stayOnline } from './online.mjs';
 import { forwardCommand } from './forward.mjs';
+import { accountCommand } from './account.mjs';
 import { mcpCommand } from './mcp.mjs';
+import { memoryCommand, sessionMemoryLine } from './memory.mjs';
 import { FIRST_UPGRADABLE, download, install } from './upgrade.mjs';
 import { EXIT } from './agent.mjs';
 import { serveAcp } from './acp.mjs';
@@ -693,6 +695,15 @@ async function show(config, values, service, session, fresh) {
     say(
       `${service.identity ? `${badge(service.identity, process.stderr.isTTY)}  ` : ''}${place}  ${dim(t('cli:open.session'))} ${session.title}${fresh ? dim(t('cli:open.new')) : ''}`,
     );
+    // Memory shared with other projects, or another project's chosen for the session: a line of its own.
+    const memory =
+      !values.json &&
+      sessionMemoryLine(
+        service.sessions.get(session.id) ?? session,
+        service.projects,
+        service.serverDeviceId,
+      );
+    if (memory) say(dim(memory));
   };
   introduce(fresh);
   if (newer(service.update)) say(notice(newer(service.update)));
@@ -1104,6 +1115,18 @@ export async function main(argv) {
     if (command === 'config') return await configure(config, values, rest);
     if (command === 'logout') return await logout(config, values);
     if (command === 'server') return await chooseServer(config, values);
+    if (command === 'account') {
+      // Managing the account runs no command on this computer.
+      service = await signIn(config, values, !!values.json, false);
+      const code = await accountCommand(service, rest, {
+        say,
+        out: (text) => process.stdout.write(text),
+        json: !!values.json,
+        readSecret,
+      });
+      await service.close();
+      return code;
+    }
     if (command === 'forward')
       return await forwardCommand(config.paths.desktop, (await target(config, values)).url, rest, {
         say,
@@ -1233,6 +1256,22 @@ export async function main(argv) {
         await mcpLease?.release();
       }
     }
+    // The memory of this folder's project: read and changed on the service, no command runs on this computer.
+    if (command === 'memory')
+      return await memoryCommand(
+        {
+          here: process.cwd(),
+          deviceId: config.device(),
+          connect: () => signIn(config, values, !!values.json, false),
+          out: (text) => process.stdout.write(`${text}\n`),
+          err: say,
+          input: process.stdin,
+          output: process.stderr,
+          tty: process.stdout.isTTY,
+        },
+        values,
+        rest,
+      );
     if (AGENT_COMMANDS[command]) return await agentCommand(config, values, command, rest);
     if (command && !['new', 'open', 'sessions', 'usage'].includes(command))
       return (say(`${t('cli:unknownCommand', { command })}\n\n${help()}`), 2);
@@ -1316,6 +1355,8 @@ export async function main(argv) {
       const response = await service.request({
         type: 'session.create',
         title: (rest.join(' ') || basename(here) || here).slice(0, 120),
+        // Not named by the user: the folder's name stands in until Claude Code gives the session a title.
+        ...(!rest.length && { autoTitle: true }),
         projectPath: here,
       });
       session = service.sessions.get(response.sessionId) ?? {

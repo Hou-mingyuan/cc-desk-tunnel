@@ -10,6 +10,7 @@ import {
   Download,
   FolderTree,
   Gauge,
+  Globe,
   Hourglass,
   Laptop,
   Lock,
@@ -58,9 +59,13 @@ export type Doing =
   | 'schedules'
   | 'files'
   | 'bg'
+  | 'browser'
+  | 'browserSites'
   | 'chat'
   | 'syncInstructions'
-  | 'exportSession';
+  | 'exportSession'
+  | 'projectMemory'
+  | 'find';
 export type Target = { article: string } | { settings: Section } | { doing: Doing };
 export type Prompt = { text: string; note?: string };
 type Fresh = { since?: string; news?: string };
@@ -104,7 +109,12 @@ export type Figure =
   | 'mcp'
   | 'bg-services'
   | 'bg-panel'
-  | 'queue';
+  | 'browser'
+  | 'browser-sites'
+  | 'queue'
+  | 'shared-memory'
+  | 'find'
+  | 'api-key';
 export type Article = {
   id: string;
   group: GroupId;
@@ -328,6 +338,21 @@ const shapes: ArticleShape[] = [
             settings: 'claude',
           },
         ],
+      },
+      {
+        kind: 'heading',
+        id: 'find',
+        since: '0.3.30',
+        news: true,
+      },
+      { kind: 'p', key: 'findUsage', since: '0.3.30' },
+      { kind: 'figure', name: 'find', since: '0.3.30' },
+      { kind: 'list', key: 'findList', since: '0.3.30' },
+      {
+        kind: 'actions',
+        key: 'findActions',
+        since: '0.3.30',
+        targets: [{ doing: 'find' }],
       },
       {
         kind: 'heading',
@@ -587,6 +612,42 @@ const shapes: ArticleShape[] = [
     related: ['forwards', 'devices', 'always-online', 'ccdt'],
   },
   {
+    id: 'built-in-browser',
+    group: 'devices',
+    icon: Globe,
+    since: '0.3.29',
+    desktop: true,
+    blocks: [
+      { kind: 'figure', name: 'browser', key: 'fig1' },
+      { kind: 'steps', key: 'steps1', targets: [{ doing: 'browser' }, null, null] },
+      { kind: 'prompts', key: 'prompts1' },
+      { kind: 'heading', id: 'together' },
+      { kind: 'list', key: 'list1' },
+      { kind: 'heading', id: 'sites' },
+      { kind: 'p', key: 'p1' },
+      { kind: 'figure', name: 'browser-sites', key: 'fig2' },
+      { kind: 'list', key: 'list2' },
+      { kind: 'actions', key: 'actions1', targets: [{ doing: 'browserSites' }] },
+      { kind: 'heading', id: 'import' },
+      { kind: 'steps', key: 'steps2', targets: [{ doing: 'browserSites' }, null, null] },
+      { kind: 'callout', key: 'note1', tone: 'note' },
+      { kind: 'heading', id: 'settings' },
+      { kind: 'list', key: 'list4' },
+      { kind: 'actions', key: 'actions2', targets: [{ settings: 'browser' }] },
+      { kind: 'heading', id: 'protocol' },
+      { kind: 'p', key: 'p3' },
+      { kind: 'list', key: 'list5' },
+      { kind: 'callout', key: 'warn1', tone: 'warn' },
+      { kind: 'heading', id: 'limits' },
+      { kind: 'p', key: 'p4' },
+      { kind: 'list', key: 'list6' },
+      { kind: 'heading', id: 'how' },
+      { kind: 'p', key: 'p2' },
+      { kind: 'list', key: 'list3' },
+    ],
+    related: ['mcp', 'approval', 'files', 'safety'],
+  },
+  {
     id: 'always-online',
     group: 'devices',
     icon: Wifi,
@@ -811,6 +872,17 @@ const shapes: ArticleShape[] = [
             settings: 'account',
           },
         ],
+      },
+      // Sources: authentication (credential precedence), settings (apiKeyHelper)
+      { kind: 'heading', id: 'api-key', since: '0.3.30', news: true },
+      { kind: 'p', key: 'apiKey', since: '0.3.30' },
+      { kind: 'figure', name: 'api-key', since: '0.3.30' },
+      { kind: 'list', key: 'apiKeyList', since: '0.3.30' },
+      {
+        kind: 'actions',
+        key: 'apiKeyActions',
+        since: '0.3.30',
+        targets: [{ settings: 'account' }, { article: 'ccdt' }],
       },
     ],
     related: ['quota', 'safety'],
@@ -1110,7 +1182,7 @@ const shapes: ArticleShape[] = [
     ],
     related: ['context', 'quota'],
   },
-  // Sources: memory, settings-reference#includegitinstructions, settings-reference#language
+  // Sources: memory, settings-reference#includegitinstructions, settings-reference#language, settings-reference#automemorydirectory
   {
     id: 'memory',
     group: 'settings',
@@ -1169,6 +1241,42 @@ const shapes: ArticleShape[] = [
         kind: 'callout',
         key: 'note1',
         tone: 'note',
+      },
+      {
+        kind: 'heading',
+        id: 'shared',
+        since: '0.3.30',
+      },
+      {
+        kind: 'p',
+        key: 'p2',
+        since: '0.3.30',
+        news: true,
+      },
+      {
+        kind: 'figure',
+        name: 'shared-memory',
+        since: '0.3.30',
+      },
+      {
+        kind: 'list',
+        key: 'list3',
+        since: '0.3.30',
+      },
+      {
+        kind: 'actions',
+        key: 'actions2',
+        since: '0.3.30',
+        targets: [
+          {
+            doing: 'projectMemory',
+          },
+        ],
+      },
+      {
+        kind: 'prompts',
+        key: 'prompts1',
+        since: '0.3.30',
       },
       {
         kind: 'heading',
@@ -1352,6 +1460,8 @@ const shapes: ArticleShape[] = [
     icon: BellRing,
     blocks: [
       { kind: 'list', key: 'list1' },
+      { kind: 'heading', id: 'identity', since: '0.3.29', news: true },
+      { kind: 'p', key: 'p3', since: '0.3.29' },
       { kind: 'heading', id: 'push', since: '0.3.23' },
       { kind: 'p', key: 'p1', since: '0.3.23' },
       { kind: 'heading', id: 'mute', since: '0.3.23', news: true },

@@ -2,7 +2,7 @@ import { spawn as spawnPty } from 'node-pty';
 import type { IPty } from 'node-pty';
 import type { Session, TerminalActivity } from '@cc-desk-tunnel/protocol';
 import type { ClaudeOptions } from './claude.ts';
-import { cliDefaults, sshPath } from './claude.ts';
+import { cliDefaults, givenTitle, sshPath } from './claude.ts';
 import { sessionPrompt } from './session-prompt.ts';
 import type { SessionMcpPrompt } from './session-prompt.ts';
 import type { Execution } from './device-terms.ts';
@@ -68,22 +68,33 @@ export function terminalArguments(
     mcpConfigPath,
     mcpPrompt,
     execution,
+    memoryShared,
   }: {
     resume: boolean;
     settingsPath: string;
     mcpConfigPath?: string;
     mcpPrompt?: SessionMcpPrompt;
     execution?: Execution;
+    // The memory the settings name is shared with other projects (see `SessionStore.memoryOf`).
+    memoryShared?: boolean;
   },
 ) {
   return [
     resume ? '--resume' : '--session-id',
     session.id,
+    // A session the user named before its first run starts by that name (see `givenTitle`).
+    ...(!resume && givenTitle(session) ? [`--name=${session.title}`] : []),
     '--permission-mode',
     session.permissionMode === 'default' ? 'manual' : session.permissionMode,
     '--append-system-prompt',
-    sessionPrompt(session.projectPath, session.id, execution, options.help, mcpPrompt),
-    ...(options.help ? ['--add-dir', options.help] : []),
+    sessionPrompt(
+      session.projectPath,
+      session.id,
+      execution,
+      options.help,
+      mcpPrompt,
+      memoryShared,
+    ),
     ...((session.model ?? options.model) ? ['--model', session.model ?? options.model!] : []),
     ...(session.effort ? ['--effort', session.effort] : []),
     '--settings',

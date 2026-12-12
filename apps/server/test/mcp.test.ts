@@ -22,6 +22,7 @@ import type { ClaudeRun } from '../src/claude.ts';
 import {
   MAX_CC_MCP_NAME,
   MCP_ROOT_HEADER,
+  MCP_SESSION_HEADER,
   ccMcpServerName,
   failedInjectedMcps,
   removeTerminalMcpConfig,
@@ -169,6 +170,7 @@ test('sessionMcpServers, resolveSessionMcp, and terminal .mcp.json handle device
     door: doors.get('dev-1'),
     getDeviceKey: () => 'work',
     projectPath: 'C:\\Users\\me\\proj',
+    sessionId: '5f0c2a8e-7d1b-4c3a-9e6f-0a1b2c3d4e5f',
   });
   assert.ok(deviceResult);
   assert.deepEqual(Object.keys(deviceResult.servers).sort(), ['work-figma', 'work-playwright']);
@@ -180,6 +182,14 @@ test('sessionMcpServers, resolveSessionMcp, and terminal .mcp.json handle device
   const encodedRoot = deviceResult.servers['work-playwright']!.headers?.[MCP_ROOT_HEADER];
   assert.ok(encodedRoot);
   assert.equal(Buffer.from(encodedRoot, 'base64url').toString('utf8'), 'C:\\Users\\me\\proj');
+  // Which conversation each request comes from, for the computer's MCP servers (its built-in browser).
+  for (const server of Object.values(deviceResult.servers))
+    assert.equal(server.headers?.[MCP_SESSION_HEADER], '5f0c2a8e-7d1b-4c3a-9e6f-0a1b2c3d4e5f');
+  assert.equal(
+    sessionMcpServers({ deviceKey: 'work', mcpPort: 45123, mcps: doors.get('dev-2')!.mcps() })
+      .servers['work-other-only']!.headers,
+    undefined,
+  );
   assert.equal(deviceResult.displayNames['work-playwright'], 'playwright');
   assert.equal('strictMcpConfig' in deviceResult.servers['work-playwright']!, false);
   assert.equal(
@@ -814,7 +824,14 @@ test(
       new URL(scopedConfig['acp-demo']!.url).port,
       new URL(scopedConfig['work-demo']!.url).port,
     );
-    assert.deepEqual(startup(other), { 'work-demo': scopedConfig['work-demo'] });
+    // The computer's servers are the same for both, each request naming its own session.
+    assert.equal(scopedConfig['work-demo']!.headers?.[MCP_SESSION_HEADER], scoped);
+    assert.deepEqual(startup(other), {
+      'work-demo': {
+        ...scopedConfig['work-demo'],
+        headers: { ...scopedConfig['work-demo']!.headers, [MCP_SESSION_HEADER]: other },
+      },
+    });
 
     const replacement = randomUUID();
     const current = await connect(editorId, 'Editor');
@@ -839,6 +856,103 @@ test(
     });
     await cancelRuns();
     assert.deepEqual(fake.readMcpUpdates(), [update, withdrawal]);
+  },
+);
+
+test(
+  "a computer's commands go through its desktop client's channel while it is there, whichever connection came last",
+  { skip: process.platform !== 'linux' && 'The native adapter is Linux only' },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-carrier-'));
+    const fake = writeFakeClaudeCli(dir);
+    const token = `test-carrier-${randomUUID()}`;
+    const server = createProxyServer({
+      token,
+      dataDir: join(dir, 'data'),
+      reverseProxy: true,
+      tunnel: { probe: async () => {} },
+      claude: { executable: fake.cliPath },
+      graceMs: 0,
+    });
+    t.after(async () => {
+      try {
+        await server.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+    const url = (await server.listen(0)).replace('http', 'ws') + '/ws';
+    const deviceId = randomUUID();
+    // A connection of the computer with a channel, offering one MCP server: the desktop client's with the built-in
+    // browser, ccdt's (`ccdt online`, keeping a channel for its background services) with what the hub has.
+    async function connect(offer: string, desktop: boolean) {
+      const socket = new WebSocket(url);
+      const messages: ServerMessage[] = [];
+      socket.on('message', (raw) =>
+        messages.push(serverMessageSchema.parse(JSON.parse(raw.toString()))),
+      );
+      await once(socket, 'open');
+      const send = (value: object) => socket.send(JSON.stringify(value));
+      const next = <Type extends ServerMessage['type']>(type: Type) =>
+        take(
+          messages,
+          (message): message is Extract<ServerMessage, { type: Type }> => message.type === type,
+          type,
+        );
+      send({
+        type: 'auth',
+        token,
+        protocolVersion: PROTOCOL_VERSION,
+        deviceName: 'Work',
+        tunnel: true,
+      });
+      send({
+        type: 'device',
+        id: deviceId,
+        platform: 'linux',
+        ...(desktop ? { desktop: true } : {}),
+      });
+      const ready = await next('ready');
+      await next('tunnel.offer');
+      send({
+        type: 'tunnel.credentials',
+        connectionId: ready.connectionId,
+        username: 'test',
+        privateKey: 'unused',
+        hostPublicKey: 'ssh-ed25519 AAAA',
+        shells: ['bash'],
+      });
+      await next('tunnel.ready');
+      send({ type: 'mcp.offer', servers: [{ name: offer, transport: 'stdio', state: 'ready' }] });
+      // Answered in order on this connection: the computer as announced once its offer is taken.
+      const requestId = randomUUID();
+      send({ type: 'usage.summary', requestId });
+      await take(messages, (message) => message.type === 'usage.summary', 'its own answer');
+      return { socket, messages };
+    }
+    // The computer's MCP servers as the service announces them: those of the channel that carries its commands.
+    const offered = (messages: ServerMessage[]) => {
+      const devices = messages.findLast((message) => message.type === 'devices');
+      const work =
+        devices?.type === 'devices' ? devices.devices.find((d) => d.id === deviceId) : undefined;
+      return work?.mcps?.map((mcp) => mcp.name).join(',') ?? '';
+    };
+
+    const desktop = await connect('browser', true);
+    const online = await connect('demo', false);
+    assert.equal(offered(online.messages), 'browser');
+
+    // Without the desktop client its commands go through ccdt's channel; back again, the desktop client carries them.
+    desktop.socket.close();
+    await until(() => offered(online.messages) === 'demo', 'the channel of ccdt to take over');
+    const again = await connect('browser', true);
+    assert.equal(offered(again.messages), 'browser');
+    await until(
+      () => offered(online.messages) === 'browser',
+      'ccdt to hear the desktop client carries again',
+    );
+    online.socket.close();
+    again.socket.close();
   },
 );
 
