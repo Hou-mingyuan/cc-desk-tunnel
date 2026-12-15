@@ -259,6 +259,10 @@
       "name": "MCP (this computer)",
       "words": "MCP tools stdio Streamable HTTP SSE local Playwright browser server ccdt"
     },
+    "browser": {
+      "name": "Built-in browser",
+      "words": "browser web page search engine links downloads uploads cookie sign in import Chrome sites access history clear debugging protocol CDP Claude"
+    },
     "mcpBrowser": {
       "name": "Computer MCPs",
       "words": "MCP tools computers status local read-only ccdt"
@@ -436,6 +440,10 @@
     "connection": {
       "title": "Connection lost",
       "detail": "The connection to the service dropped unexpectedly"
+    },
+    "memory": {
+      "title": "Memory shared",
+      "detail": "A project on this computer starts sharing its memory with others of the same repository; said once per project, in the list only"
     },
     "heading": "Notifications",
     "intro": "While the window isn’t in front, system notifications tell you what you need to know; clicking one goes back to its session. Plugins can push to your phone too. The session you’re looking at raises neither.",

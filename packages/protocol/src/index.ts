@@ -17,8 +17,9 @@ export * from './bg.ts';
 export * from './tasks.ts';
 export * from './pictures.ts';
 export * from './hosts.ts';
+export * from './remote.ts';
 
-export const PROTOCOL_VERSION = 35;
+export const PROTOCOL_VERSION = 36;
 // The release each protocol version began with, from 0.2.4 on: a client newer than its service signs in with
 // the service's number to have it upgrade (see the README). A new number adds its line here.
 export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
@@ -48,6 +49,7 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.26': 33,
   '0.3.28': 34,
   '0.3.29': 35,
+  '0.3.30': 36,
 };
 export const MAX_FRAME_BYTES = 256 * 1024;
 // The longest chat or terminal message in characters; keeps every control frame within MAX_FRAME_BYTES.
@@ -105,6 +107,10 @@ export const nativeAccountSchema = z.object({
   apiKeySource: z.string().optional(),
   tokenSource: z.string().optional(),
 });
+// The credentials the service can start Claude Code with: the subscription sign-in (claude.ai or a setup token,
+// which the CLI keeps), or an API key the service keeps, billed by usage.
+export const credentialUseSchema = z.enum(['subscription', 'api-key']);
+export type CredentialUse = z.infer<typeof credentialUseSchema>;
 export const accountStateSchema = z.object({
   loggedIn: z.boolean(),
   authMethod: z.string().optional(),
@@ -120,8 +126,16 @@ export const accountStateSchema = z.object({
     .nullable(),
   // Why the last sign-in failed, or what the official command last said.
   notice: wordsSchema.optional(),
+  // The fields above are the subscription sign-in. Which credential the CLIs started from now on use; absent is the
+  // subscription. A run or terminal already going keeps the one it started with.
+  use: credentialUseSchema.optional(),
+  // The API key the service keeps, by its last characters only.
+  apiKey: z.object({ hint: z.string() }).optional(),
 });
 export type AccountState = z.infer<typeof accountStateSchema>;
+// Whether the service has a credential to start Claude Code with.
+export const accountReady = (account: Pick<AccountState, 'loggedIn' | 'use'>) =>
+  account.loggedIn || account.use === 'api-key';
 const setupTokenResultSchema = z.object({
   token: z.string(),
   saved: z.boolean(),
@@ -598,6 +612,9 @@ export const sessionSchema = z.object({
   // project, which all sessions of the project share. A fork keeps it from the session it was forked from.
   // Sessions from before projects had one leave it out and work in a directory named after themselves.
   nativeRoot: id.optional(),
+  // The project whose memory the session uses in place of that of the project it is in, as the user chose it: a
+  // project of a computer, by the computer's ID and the folder's path (see `projectSchema.memory`).
+  memory: z.object({ device: id, path: z.string().min(1).max(2048) }).optional(),
   // What the system prompt of the session's native runs says. It is kept word for word until a compaction,
   // which loses the prompt cache anyway: a move to another project or another computer is told to Claude
   // with the user's next message instead, and `told` is what it was last told that way.
@@ -648,6 +665,19 @@ export const projectSchema = z.object({
   // The directory on the service that Claude Code works in for it, under its native/ folder (see `nativeRoot`).
   root: id,
   createdAt: timestamp,
+  // The address of the folder's Git remote `origin` as its computer last reported it (see `normalizeRemote`).
+  remote: z.string().min(1).max(2048).optional(),
+  // The memory the project's sessions keep on the service when it is not Claude Code's own for the project: that of
+  // a group of projects, which those with the same remote share by themselves and others when the user links them.
+  // `manual`: the user linked the project, or took it out of a group; the same remote then no longer moves it.
+  // `overfull`: the group's index is longer than Claude Code reads at the start of a session.
+  memory: z
+    .object({
+      group: id,
+      manual: z.literal(true).optional(),
+      overfull: z.literal(true).optional(),
+    })
+    .optional(),
 });
 export type Project = z.infer<typeof projectSchema>;
 // Whether a folder of a computer is one of the projects.
@@ -839,6 +869,22 @@ export const commandSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('account.cancel'), ...request }).strict(),
   z.object({ type: z.literal('account.logout'), ...request }).strict(),
+  // Saves an API key and uses it from then on, keeping the subscription sign-in; `.remove` forgets it, and the
+  // subscription is used again. `account.use` chooses between the credentials kept, signed out of none.
+  z
+    .object({
+      type: z.literal('account.apiKey'),
+      ...request,
+      key: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .regex(/^[\x21-\x7e]+$/),
+    })
+    .strict(),
+  z.object({ type: z.literal('account.apiKey.remove'), ...request }).strict(),
+  z.object({ type: z.literal('account.use'), ...request, use: credentialUseSchema }).strict(),
   z.object({ type: z.literal('settings.get'), ...request }).strict(),
   z
     .object({
@@ -995,6 +1041,37 @@ export const commandSchema = z.discriminatedUnion('type', [
       ...request,
       deviceId: id.optional(),
       path: z.string().trim().min(1).max(2048),
+    })
+    .strict(),
+  // Has a project share the memory of another, of any of the user's computers, connected or not.
+  z
+    .object({
+      type: z.literal('project.memory.link'),
+      ...request,
+      deviceId: id.optional(),
+      path: z.string().trim().min(1).max(2048),
+      to: z.object({ deviceId: id, path: z.string().trim().min(1).max(2048) }).strict(),
+    })
+    .strict(),
+  // Gives a project that shares its memory one of its own again, a copy of the one it shared.
+  z
+    .object({
+      type: z.literal('project.memory.unlink'),
+      ...request,
+      deviceId: id.optional(),
+      path: z.string().trim().min(1).max(2048),
+    })
+    .strict(),
+  // Has a session use the memory of a project other than its own, or with null its own project's again.
+  z
+    .object({
+      type: z.literal('session.memory'),
+      ...request,
+      sessionId: id,
+      project: z
+        .object({ deviceId: id, path: z.string().trim().min(1).max(2048) })
+        .strict()
+        .nullable(),
     })
     .strict(),
   // An empty name gives the project back the folder's own.
@@ -1223,12 +1300,33 @@ export const authSchema = z
 // The system is not the page's to say: the desktop's main process writes it into the frame on its way out.
 // `forwardConsent`: the connection puts the forwards Claude requests to its user (`forward.request`), as the desktop
 // client does; the desktop's main process writes it as it does the system.
+// `desktop`: the connection is the desktop client's. Its execution channel carries the computer's commands while it
+// is there, whatever ccdt of the same computer connects later: some of the computer's MCP servers (the built-in
+// browser) are served by the desktop process alone. Written by the desktop's main process too.
 export const deviceIdentitySchema = z
   .object({
     type: z.literal('device'),
     id,
     platform: devicePlatformSchema.optional(),
     forwardConsent: z.literal(true).optional(),
+    desktop: z.literal(true).optional(),
+  })
+  .strict();
+// The Git remotes of this computer's projects, where they are not what the service has (`Project.remote`): sent by the
+// client's connection once it knows the projects, null for a folder without one.
+export const projectRemotesSchema = z
+  .object({
+    type: z.literal('project.remotes'),
+    remotes: z
+      .array(
+        z
+          .object({
+            path: z.string().trim().min(1).max(2048),
+            remote: z.string().min(1).max(2048).nullable(),
+          })
+          .strict(),
+      )
+      .max(500),
   })
   .strict();
 // The client is closing the connection on purpose. Without it a connection that ends is taken for a fault on
