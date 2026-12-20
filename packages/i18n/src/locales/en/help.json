@@ -404,7 +404,7 @@
           },
           {
             "title": "Read, search and move files",
-            "text": "Click a file to open a preview tab, or double-click to keep it open; code gets syntax highlighting, folding, in-file search ([[find]]) and “Open ▾” for your editors. Copying and pasting between places moves files between computers."
+            "text": "Click to select, double-click to open, Ctrl and Shift to select more; on a wide panel the “Preview pane” shows what is selected. Code gets syntax highlighting, folding, in-file search ([[find]]) and “Open ▾” for your editors. Files copied with Ctrl+C paste into other programs, and files copied elsewhere paste into the panel with Ctrl+V. Dropped on a folder, entries behave as in Explorer: on one disk they move, to another disk they are copied, and Ctrl copies. Cutting with Ctrl+X and pasting moves files on the same disk. Between disks or computers, the panel copies files and keeps the originals."
           }
         ],
         "list1": [
@@ -568,7 +568,7 @@
         },
         "panel": "Inspecting and controlling in the app",
         "listPanel": [
-          "**Background tasks view in the side panel**: click the terminal icon in the right panel toolbar (badged with the running count) to see services grouped by computer, their exit codes, commands and live output; the desktop client can stop, restart and remove ended records, while browsers and phones can view output and stop.",
+          "**Background tasks view in the side panel**: click the “Background tasks” tab at the top of the right panel (badged with the running count) to see services grouped by computer, their exit codes, commands and live output; the desktop client can stop, restart and remove ended records, while browsers and phones can view output and stop.",
           "**In-session running badge**: services started by the current session that are still running appear above the input box; click the badge to jump straight to that service’s output."
         ],
         "actionsPanel": ["Open Background tasks"],
@@ -766,7 +766,7 @@
         "steps1": [
           {
             "title": "Open it",
-            "text": "The globe button at the top of the side panel switches between files and the browser. Tabs, the address bar, find in page, zoom, downloads and history work as in any browser.",
+            "text": "The side panel has one row of tabs at the top: files, background tasks and each web page. + opens a new tab: type an address in its box, or click “Browser” for a blank page. The address bar, find in page, zoom, downloads and history work as in any browser.",
             "action": "Open the browser"
           },
           {

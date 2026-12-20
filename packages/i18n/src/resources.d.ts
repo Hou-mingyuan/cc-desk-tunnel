@@ -227,7 +227,6 @@ export type Resources = {
   };
   browser: {
     title: '浏览器';
-    toFiles: '回到文件';
     help: '内置浏览器：说明';
     address: '搜索或输入网址';
     tab: {
@@ -1464,11 +1463,28 @@ export type Resources = {
       many_other: '删除这 {{count}} 项？';
     };
     preview: '预览';
+    previewPane: '预览窗格';
     openEditor: '用编辑器打开';
     reveal: '在文件夹中显示';
     download: '下载…';
+    cut: '剪切';
     copy: '复制';
     paste: '粘贴';
+    move: {
+      duplicate: '有多项同名的“{{name}}”，请分开操作';
+      copyInto: '不能复制到原位置或自身的子目录';
+      kept: '无法直接移动，已按复制处理，原件保留';
+      expired: '剪贴板已改变，请重新剪切或复制';
+      exists: '“{{name}}”已在目标文件夹里，没有移动';
+      into: '不能把文件夹移到它自己里面';
+    };
+    clip: {
+      copied: '已复制，可粘贴到其他程序';
+      fetching: '取到本机以便粘贴：{{name}}';
+      folderElsewhere: '另一台电脑上的文件夹请先下载';
+      tooLarge: '超过 {{size}} 的文件请先下载';
+      failed: '没能放进剪贴板：{{error}}';
+    };
     copyPath: '复制路径';
     upload: '上传…';
     refresh: '刷新';
@@ -1600,6 +1616,18 @@ export type Resources = {
         stopped: '已停止';
         exitCode: '退出码 {{code}}';
       };
+    };
+    side: {
+      panels: '面板';
+      newTab: '新标签页';
+      running: '{{count}} 个运行中';
+      address: '输入网址或文件路径';
+      open: '打开';
+      recent: '最近';
+      newPage: '新网页';
+      noneRunning: '没有运行中的';
+      file: '文件';
+      page: '网页';
     };
   };
   help: {
@@ -2004,7 +2032,7 @@ export type Resources = {
             },
             {
               title: '查看、查找与传输';
-              text: '单击文件在预览标签打开，双击固定；支持语法高亮、代码折叠、文件内查找（[[find]]）和“打开 ▾”交给外部编辑器。在不同位置之间复制粘贴，就是在电脑之间传文件。';
+              text: '单击选中，双击打开，Ctrl、Shift 多选；面板宽时可打开“预览窗格”，选中即预览。支持语法高亮、代码折叠、文件内查找（[[find]]）和“打开 ▾”交给外部编辑器。Ctrl+C 复制的文件能粘到微信等其他程序，其他程序复制的文件在面板里 Ctrl+V 粘进来。拖到文件夹上和资源管理器一样：同一个盘内是移动，跨盘是复制，按住 Ctrl 复制；Ctrl+X 剪切后粘贴在同盘内移动。跨盘或跨电脑时只复制，保留原件。';
             },
           ];
           list1: readonly [
@@ -2168,7 +2196,7 @@ export type Resources = {
           };
           panel: '在界面里查看与操作';
           listPanel: readonly [
-            '**侧边面板“后台任务”页**：点右侧面板工具栏的终端图标（有服务运行时显示数量角标）打开，按电脑分组查看状态、退出码、命令与实时输出；桌面端可停止、重启和移除已结束的记录，浏览器与手机可查看输出和停止。',
+            '**侧边面板“后台任务”页**：点右侧面板顶部的“后台任务”标签（有服务运行时显示数量角标）打开，按电脑分组查看状态、退出码、命令与实时输出；桌面端可停止、重启和移除已结束的记录，浏览器与手机可查看输出和停止。',
             '**会话里的运行标记**：当前会话启动、仍在运行的服务会显示在输入框上方，点一下直接打开它的输出。',
           ];
           actionsPanel: readonly ['打开后台任务'];
@@ -2366,7 +2394,7 @@ export type Resources = {
           steps1: readonly [
             {
               title: '打开';
-              text: '右侧面板顶部的地球按钮，在文件和浏览器之间切换。标签页、地址栏、页内查找、缩放、下载、历史记录都和平常的浏览器一样。';
+              text: '右侧面板顶部是一排标签：文件、后台任务、各个网页。点 + 打开新标签页，在框里输入网址，或点“浏览器”开一个空白网页。地址栏、页内查找、缩放、下载、历史记录都和平常的浏览器一样。';
               action: '打开浏览器';
             },
             {
@@ -4268,6 +4296,9 @@ export type Resources = {
       project: '会话所在的项目';
       plain: '普通会话';
       branch: '项目当前所在的 git 分支';
+      surfaceSdk: '在应用里对话，经 Agent SDK';
+      surfaceCli: '在终端里，经 Claude Code CLI';
+      surfaceCliOn: '在电脑“{{holder}}”的终端里，经 Claude Code CLI';
       toTerminal: '发到终端';
       terminalWaiting: '终端在等确认';
       placeholder: '随心输入…';
@@ -5556,7 +5587,6 @@ export type Messages = {
   'account:token.copy': Record<string, never>;
   'account:token.close': Record<string, never>;
   'browser:title': Record<string, never>;
-  'browser:toFiles': Record<string, never>;
   'browser:help': Record<string, never>;
   'browser:address': Record<string, never>;
   'browser:tab.list': Record<string, never>;
@@ -6517,11 +6547,24 @@ export type Messages = {
   'files:delete.oneRemote': { name: Value };
   'files:delete.many': { count: number };
   'files:preview': Record<string, never>;
+  'files:previewPane': Record<string, never>;
   'files:openEditor': Record<string, never>;
   'files:reveal': Record<string, never>;
   'files:download': Record<string, never>;
+  'files:cut': Record<string, never>;
   'files:copy': Record<string, never>;
   'files:paste': Record<string, never>;
+  'files:move.duplicate': { name: Value };
+  'files:move.copyInto': Record<string, never>;
+  'files:move.kept': Record<string, never>;
+  'files:move.expired': Record<string, never>;
+  'files:move.exists': { name: Value };
+  'files:move.into': Record<string, never>;
+  'files:clip.copied': Record<string, never>;
+  'files:clip.fetching': { name: Value };
+  'files:clip.folderElsewhere': Record<string, never>;
+  'files:clip.tooLarge': { size: Value };
+  'files:clip.failed': { error: Value };
   'files:copyPath': Record<string, never>;
   'files:upload': Record<string, never>;
   'files:refresh': Record<string, never>;
@@ -6626,6 +6669,16 @@ export type Messages = {
   'files:bg.state.running': Record<string, never>;
   'files:bg.state.stopped': Record<string, never>;
   'files:bg.state.exitCode': { code: Value };
+  'files:side.panels': Record<string, never>;
+  'files:side.newTab': Record<string, never>;
+  'files:side.running': { count: Value };
+  'files:side.address': Record<string, never>;
+  'files:side.open': Record<string, never>;
+  'files:side.recent': Record<string, never>;
+  'files:side.newPage': Record<string, never>;
+  'files:side.noneRunning': Record<string, never>;
+  'files:side.file': Record<string, never>;
+  'files:side.page': Record<string, never>;
   'help:groups.start': Record<string, never>;
   'help:groups.daily': Record<string, never>;
   'help:groups.devices': Record<string, never>;
@@ -8370,6 +8423,9 @@ export type Messages = {
   'session:composer.project': Record<string, never>;
   'session:composer.plain': Record<string, never>;
   'session:composer.branch': Record<string, never>;
+  'session:composer.surfaceSdk': Record<string, never>;
+  'session:composer.surfaceCli': Record<string, never>;
+  'session:composer.surfaceCliOn': { holder: Value };
   'session:composer.toTerminal': Record<string, never>;
   'session:composer.terminalWaiting': Record<string, never>;
   'session:composer.placeholder': Record<string, never>;
