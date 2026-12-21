@@ -760,7 +760,7 @@
     "built-in-browser": {
       "title": "Built-in browser (experimental)",
       "lead": "A full browser in the side panel: yours to use, and Claude can open pages, click and fill in forms there too. You watch it work and take over whenever you like.",
-      "words": "browser web page site built-in browser click screenshot sign in cookie import Chrome sites access take over hand back pointer pick element automation MCP local development localhost certificate HTTPS not secure self-signed private connection HSTS proceed",
+      "words": "browser web page site built-in browser click screenshot sign in cookie import Chrome sites access dialogs take over hand back pointer pick element automation MCP local development localhost certificate HTTPS not secure self-signed private connection HSTS proceed",
       "blocks": {
         "fig1": "While Claude works: its tabs are a group of their own with a robot mark, the one it works on and the bar below take Claude’s colour, and its pointer is on the page; take over at the bottom right.",
         "steps1": [
@@ -775,7 +775,7 @@
           },
           {
             "title": "Watch it work",
-            "text": "With the panel open you see its pointer and every step. To do something yourself choose “Take over”, then “Hand back to Claude”."
+            "text": "With the panel open you see its pointer and every step. To do something yourself choose “Take over”, then “Hand back to Claude”. Alerts and confirmation requests stay in their own tab. A dot marks one waiting out of view. Claude reads and closes alerts and can answer confirmations. You can answer first or take over."
           }
         ],
         "prompts1": {
@@ -971,7 +971,7 @@
         ],
         "note1": {
           "title": "While a session is open in a terminal",
-          "text": "The client shows which computer the terminal is open on and what it’s doing. A message written here goes to that terminal, as if typed there, except that a leading `!` stays text rather than running a command there; while the terminal is idle you can also compact it from here. While the terminal waits for a choice, has a menu open, or has something typed, it isn’t sent: see to it there. Choose “Continue here” to close that terminal and carry on here; the ccdt there stands by, keeping its computer online, and Enter takes the session back."
+          "text": "Select CLI above the message box to see which computer the terminal is open on and what it’s doing. A message written here goes to that terminal, as if typed there, except that a leading `!` stays text rather than running a command there; while the terminal is idle you can also compact it from here. While the terminal waits for a choice, has a menu open, or has something typed, it isn’t sent: see to it there. In the CLI menu, choose “Continue here” and confirm to close that terminal and carry on here. The other computer stays online with ccdt on standby. Press Enter there to take the session back."
         },
         "tip2": {
           "title": "Write a message locally: Ctrl+]",
